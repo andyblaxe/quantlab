@@ -209,3 +209,18 @@ def test_provider_capabilities_are_explicit(small_market):
         p.get_option_quotes_eod("SYN000", "2020-01-01", "2020-12-31")
     ds = p.get_daily_bars(["SYN000"], "2020-01-01", "2020-01-31")
     assert set(ds.frame["symbol"]) == {"SYN000"} and ds.label == DataLabel.SIMULATED
+
+
+def test_save_under_a_label_round_trips(tmp_path):
+    """A version saved under a label other than the dataset's own name must load and verify."""
+    import pandas as pd
+
+    from quantlab.data.store import DataStore
+    from quantlab.provenance import DataLabel, Dataset, Provenance
+
+    st = DataStore(tmp_path)
+    df = pd.DataFrame({"index_id": ["SP500"], "symbol": ["X"], "start_date": [pd.Timestamp("2020-01-02")],
+                       "end_date": [pd.NaT], "available_at": [pd.Timestamp("2020-01-02 14:30", tz="UTC")],
+                       "source": ["test"]})
+    h = st.save("index_membership", Dataset("index_membership", df, Provenance(DataLabel.REAL, "test")), name="sp500_pit")
+    assert st.load("index_membership", name="sp500_pit").content_hash == h

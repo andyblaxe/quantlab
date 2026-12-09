@@ -68,7 +68,8 @@ class DataStore:
             tmp.rename(pq)
             manifest.write_text(json.dumps({
                 "table": table,
-                "name": name or ds.name,
+                "name": name or ds.name,  # version label (what latest_hash(name=...) looks up)
+                "dataset_name": ds.name,  # the Dataset's own name, part of its content hash
                 "content_hash": h,
                 "rows": int(len(ds.frame)),
                 "provenance": ds.provenance.to_dict(),
@@ -100,7 +101,7 @@ class DataStore:
         h = content_hash or self.latest_hash(table, name)
         man = self.manifest(table, h)
         df = pd.read_parquet(self.root / table / f"{h}.parquet")
-        ds = Dataset(man["name"], df, Provenance.from_dict(man["provenance"]))
+        ds = Dataset(man.get("dataset_name", man["name"]), df, Provenance.from_dict(man["provenance"]))
         if ds.content_hash != h:
             raise IOError(f"stored dataset {table}/{h} fails its integrity check (content changed on disk)")
         return ds
