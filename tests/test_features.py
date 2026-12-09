@@ -18,7 +18,14 @@ def _spec_for(fam):
 @pytest.mark.parametrize("family", sorted(F.FAMILIES))
 def test_every_feature_passes_truncation_test(family, small_panel):
     f = get_feature(_spec_for(family))
-    assert check_no_lookahead(f, small_panel, n_checks=6) == []
+    panel = small_panel
+    if family == "earn_z":  # event feature: give it a random event panel
+        import numpy as np
+        import pandas as pd
+        idx, cols = small_panel["close"].index, small_panel["close"].columns
+        ev = (np.random.default_rng(0).random((len(idx), len(cols))) < 0.02).astype(float)
+        panel = {**small_panel, "earnings_reaction": pd.DataFrame(ev, index=idx, columns=cols)}
+    assert check_no_lookahead(f, panel, n_checks=6) == []
 
 
 @pytest.mark.parametrize("bad", ["centered", "shift_back", "full_sample_z"])
