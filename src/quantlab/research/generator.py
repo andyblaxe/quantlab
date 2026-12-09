@@ -87,6 +87,16 @@ TEMPLATES: dict[str, Template] = {
         "threshold_event", ("sma_ratio(n=25)",), (-0.25, -0.20, -0.15), "<", (1, 3, 5),
         cost_profile="retail_largecap",
         notes={"origin": "Takashi Kotegawa (BNF), Tokyo, 2000s", "universe_requirement": "stock_pit"}),
+    # Post-earnings-announcement drift (Ball & Brown 1968; Bernard & Thomas 1989). No estimates data, so
+    # the surprise is proxied by the abnormal reaction-day return (Brandt et al. 2008, "earnings
+    # announcement return"). Event time = SEC 8-K Item 2.02 acceptance timestamp (EDGAR).
+    "earnings_reaction_drift": Template(
+        "earnings_reaction_drift", Mechanism.BEHAVIORAL, "event_drift",
+        "Investors under-react to earnings news; after a strongly positive reaction, prices may keep "
+        "drifting in the same direction for weeks (post-earnings-announcement drift).",
+        "threshold_event", ("earn_z(vol_n=63)",), (1.0, 1.5, 2.0), ">", (21, 63),
+        cost_profile="retail_largecap",
+        notes={"origin": "PEAD literature", "universe_requirement": "stock_pit", "needs": "earnings_events"}),
 }
 
 

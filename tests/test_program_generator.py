@@ -87,3 +87,10 @@ def test_kotegawa_template_expands_to_preregistered_grid():
     assert all(s.cost_profile == "retail_largecap" and s.execution == "next_open" for s in specs)
     mid = next(s for s in specs if s.params["conditions"][0][2] == -0.20)
     assert len(mid.param_neighbors) == 2  # -0.25 and -0.15: robustness neighbours
+
+
+def test_pead_template_grid():
+    specs = generate("earnings_reaction_drift", "sp500_pit")
+    assert len(specs) == 6 and {s.holding_period for s in specs} == {21, 63}
+    assert {s.params["conditions"][0][2] for s in specs} == {1.0, 1.5, 2.0}
+    assert all(s.family == "event_drift" and s.execution == "next_open" for s in specs)

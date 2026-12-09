@@ -251,3 +251,23 @@ def _tom(before, after, lead):
         return pd.DataFrame(np.repeat(nxt.to_numpy()[:, None], p["close"].shape[1], axis=1),
                             index=idx, columns=p["close"].columns)
     return f
+
+
+# ---------------------------------------------------------------------------------------------
+# Event features (need an event panel added by the data loader)
+# ---------------------------------------------------------------------------------------------
+@feature_family("earn_z", defaults={"vol_n": 63}, lookback=lambda q: q["vol_n"] + 1, category="events",
+                description="Earnings-reaction surprise proxy: on the reaction session of an earnings release "
+                            "(panel['earnings_reaction'] == 1; the first session whose close is after the SEC "
+                            "acceptance time), the stock's return minus the cross-sectional median return, "
+                            "divided by the volatility of that abnormal return over the vol_n sessions before. "
+                            "NaN on every other session.")
+def _earn_z(vol_n):
+    def f(p):
+        if "earnings_reaction" not in p:
+            raise KeyError("earn_z needs panel['earnings_reaction'] (load a dataset with earnings events)")
+        ab = p["ret"].sub(p["ret"].median(axis=1), axis=0)
+        sd = ab.rolling(vol_n, min_periods=vol_n).std().shift(1)
+        ev = p["earnings_reaction"].reindex_like(ab).fillna(0.0) > 0
+        return (ab / sd).where(ev)
+    return f

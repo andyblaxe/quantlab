@@ -143,6 +143,38 @@ def data_fetch_sp500_pit(start: str = typer.Option("2002-01-01", help="bars from
         typer.echo(f"{name}: {st.save(name, ds, name=SP500_PIT)} ({len(ds.frame):,} rows)")
 
 
+@data_app.command("fetch-earnings-pit")
+def data_fetch_earnings_pit(start: str = "2004-08-23", end: str = typer.Option(None)) -> None:
+    """Earnings announcement timestamps (EDGAR 8-K Item 2.02) for every sp500_pit security, by the CIK in
+    the Sharadar security master (delisted companies included). Stored under 'sp500_pit'."""
+    import collections
+
+    import pandas as pd
+
+    from quantlab.data.providers.edgar import EdgarProvider
+    from quantlab.data.store import DataStore
+    from quantlab.research.session import SP500_PIT
+    end = end or str(pd.Timestamp.today().date())
+    st = DataStore(get_settings().store_dir)
+    members = set(st.load("index_membership", name=SP500_PIT).frame["symbol"])
+    ids = st.load("security_identifiers", name=SP500_PIT).frame
+    cik = ids[(ids["id_type"] == "cik") & ids["security_id"].isin(members)].drop_duplicates("security_id")
+    cik_by_sid = {r.security_id: int(r.value) for r in cik.itertuples()}
+    typer.echo(f"{len(cik_by_sid)}/{len(members)} members have a CIK; fetching EDGAR submissions (~0.15 s/request)")
+    p = EdgarProvider()
+    ds = p.get_earnings_events_by_cik(cik_by_sid, start, end)
+    errors = {k: v["error"] for k, v in p.last_counts.items() if "error" in v}
+    c = collections.Counter()
+    for v in p.last_counts.values():
+        for k in ("matched", "unmatched", "ambiguous_periods", "item_202_filings"):
+            c[k] += v.get(k, 0)
+    with_events = ds.frame["symbol"].nunique() if len(ds.frame) else 0
+    typer.echo(f"events: {len(ds.frame):,} for {with_events} securities; totals {dict(c)}; fetch errors: {len(errors)}")
+    for k, v in list(errors.items())[:10]:
+        typer.echo(f"  {k}: {v}")
+    typer.echo(f"earnings_events: {st.save('earnings_events', ds, name=SP500_PIT)}")
+
+
 @data_app.command("list")
 def data_list() -> None:
     """List stored dataset versions."""

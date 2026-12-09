@@ -10,6 +10,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+import pandas as pd
+
 from quantlab.config import Settings, get_settings
 from quantlab.data.providers.synthetic import SyntheticConfig, SyntheticMarket
 from quantlab.data.store import DataStore
@@ -100,6 +102,23 @@ def real_data(settings: Settings | None = None) -> ResearchData:
 SP500_PIT = "sp500_pit"  # dataset name in the store and universe name in hypotheses
 
 
+def earnings_reaction_panel(events: pd.DataFrame, index: pd.DatetimeIndex, columns: pd.Index) -> pd.DataFrame:
+    """1.0 on each release's reaction session: the first session whose close is after the SEC
+    acceptance time (same day for releases before/during the session, next day after the close)."""
+    from quantlab.calendar import get_calendar
+
+    import numpy as np
+
+    arr = np.zeros((len(index), len(columns)))
+    ev = events[events["symbol"].isin(columns)]
+    if len(ev):
+        closes = get_calendar().session_closes(index)
+        pos = closes.searchsorted(pd.DatetimeIndex(ev["announce_time"]).tz_convert("UTC"), side="right")
+        ok = pos < len(index)
+        arr[pos[ok], columns.get_indexer(ev["symbol"][ok])] = 1.0
+    return pd.DataFrame(arr, index=index, columns=columns)
+
+
 def sp500_pit_data(settings: Settings | None = None) -> ResearchData:
     """Survivorship-free S&P 500 research data (Sharadar, accepted 5/5 on 2026-12-08).
 
@@ -123,6 +142,13 @@ def sp500_pit_data(settings: Settings | None = None) -> ResearchData:
     idx, cols = data.panel["close"].index, data.panel["close"].columns
     data.universe_masks[SP500_PIT] = MembershipUniverse(SP500_PIT, membership.frame).mask(idx, cols)
     data.dataset_hashes["index_membership"] = membership.content_hash
+    try:
+        events = st.load("earnings_events", name=SP500_PIT)
+    except KeyError:
+        events = None
+    if events is not None:
+        data.panel["earnings_reaction"] = earnings_reaction_panel(events.frame, idx, cols)
+        data.dataset_hashes["earnings_events"] = events.content_hash
     data.quality_issues = forced_validation_errors(st, [("bars_daily", bars), ("corporate_actions", actions)])
     return data
 

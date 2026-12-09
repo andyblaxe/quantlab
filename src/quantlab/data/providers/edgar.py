@@ -176,11 +176,31 @@ class EdgarProvider(DataProvider):
         missing = [s for s in symbols if s.upper() not in cmap]
         if missing:
             raise KeyError(f"no CIK in SEC's current ticker map for {missing} (delisted or renamed?)")
+        df = self._events({sym: cmap[sym.upper()] for sym in symbols}, start, end)
+        return Dataset("earnings_events", df, Provenance(DataLabel.REAL, "edgar", self.info.flags))
+
+    def get_earnings_events_by_cik(self, cik_by_symbol: dict[str, int], start, end) -> Dataset:
+        """Events keyed by the caller's symbol (e.g. a security master's ``security_id``) with the CIK
+        taken from that master, point in time. No dependency on SEC's current ticker map, so the
+        survivorship flag of :meth:`get_earnings_events` does not apply. A CIK whose submissions
+        cannot be fetched is skipped and counted in ``last_counts`` (``error``)."""
+        df = self._events(cik_by_symbol, start, end, skip_errors=True)
+        return Dataset("earnings_events", df, Provenance(DataLabel.REAL, "edgar"))
+
+    def _events(self, cik_by_symbol: dict[str, int], start, end, skip_errors: bool = False) -> pd.DataFrame:
         frames, self.last_counts = [], {}
-        for sym in symbols:
-            ev, counts = self.parse_earnings(self.filings(cmap[sym.upper()]), sym, cmap[sym.upper()])
+        filings_cache: dict[int, pd.DataFrame] = {}
+        for sym, cik in cik_by_symbol.items():
+            try:
+                if cik not in filings_cache:  # share classes (GOOG/GOOGL) share one CIK
+                    filings_cache[cik] = self.filings(int(cik))
+                ev, counts = self.parse_earnings(filings_cache[cik], sym, int(cik))
+            except Exception as e:  # noqa: BLE001 - network/404 for one issuer must not stop the batch
+                if not skip_errors:
+                    raise
+                self.last_counts[sym] = {"error": f"{type(e).__name__}: {str(e)[:120]}"}
+                continue
             day = ev["announce_time"].dt.tz_convert(NY).dt.tz_localize(None).dt.normalize()
             frames.append(ev[(day >= pd.Timestamp(start)) & (day <= pd.Timestamp(end))])
             self.last_counts[sym] = counts
-        df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=EVENT_COLUMNS)
-        return Dataset("earnings_events", df, Provenance(DataLabel.REAL, "edgar", self.info.flags))
+        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=EVENT_COLUMNS)
