@@ -74,6 +74,8 @@ def check_pre_2013_exits(master: SecurityMaster, bars_for, names: list[tuple] = 
         if not sids:
             details.append(f"{pattern} ({why}): NOT FOUND among pre-2013 delistings")
             continue
+        # several securities can carry the name over time (WorldCom -> MCI): test the original one
+        sids = sorted(sids, key=lambda x: (sec.loc[x, "first_session"], sec.loc[x, "last_session"]))
         sid = sids[0]
         first, last = sec.loc[sid, "first_session"], sec.loc[sid, "last_session"]
         n_exp = len(cal.sessions(first, last))
@@ -140,15 +142,19 @@ def check_price_agreement(pairs: list[tuple], max_median_diff: float = 0.001, mi
         rel = (j["close_v"] / j["close_r"] - 1).abs()
         lo, hi = j["session"].min(), j["session"].max()  # compare actions only where both have prices
 
-        def key(a, lo=lo, hi=hi):
-            a = a[(a["ex_date"] >= lo) & (a["ex_date"] <= hi)]
-            return set(zip(a["ex_date"].dt.normalize(), a["action"], a["value"].round(4)))
-        ka, kr = key(va), key(ra)
-        match = len(ka & kr) / max(1, len(ka | kr))
+        def window(a, lo=lo, hi=hi):
+            return a[(a["ex_date"] >= lo) & (a["ex_date"] <= hi)][["ex_date", "action", "value"]]
+
+        # same ex-date and type, value within 0.1%: un-adjusting a split-restated dividend (e.g. AAPL
+        # 2012 x28 for later splits) carries the vendor's rounding (2.6499 vs 2.65)
+        jv = window(va).merge(window(ra), on=["ex_date", "action"], how="outer", suffixes=("_v", "_r"))
+        agree = (jv["value_v"] - jv["value_r"]).abs() <= 0.001 * jv["value_r"].abs().clip(lower=1e-9)
+        ka, kr = set(jv.index[agree]), set(jv.index)
+        match = len(ka) / max(1, len(kr))
         good = rel.median() <= max_median_diff and match >= min_action_match
         ok += good
         details.append(f"{label}: {len(j)} sessions, median |Δclose| {rel.median():.4%}, p99 {rel.quantile(0.99):.4%}; "
-                       f"actions matched {len(ka & kr)}/{len(ka | kr)} ({match:.0%}) {'OK' if good else 'FAIL'}")
+                       f"actions matched {len(ka)}/{len(kr)} ({match:.0%}) {'OK' if good else 'FAIL'}")
     return CheckResult(4, "prices/actions agree with Tiingo", ok == len(pairs) and len(pairs) > 0,
                        f"{ok}/{len(pairs)} agree", details)
 

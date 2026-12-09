@@ -27,6 +27,15 @@ pays; nothing is bought by the assistant). Prices and terms change; confirm befo
   raw closes for AAPL/MSFT/JPM match Tiingo exactly (median and p99 |Δ| 0.0000%, 769 sessions) and
   12/12 dividends match. Pre-2013 prices and S&P 500 history need the paid key.
 
+### Acceptance — **ACCEPTED 5/5** (2026-12-08, after switching to the Prices plan)
+
+1. pre-2013 exits: 10/10 complete to their last session (Lehman 2,715/2,715 sessions, Bear Stearns,
+   WaMu, Wachovia, Countrywide, Merrill, Circuit City, Enron, WorldCom, old GM);
+2. tickers by date: 8/8; 3. S&P 500: 500–505 members on 115 snapshots, 0 mismatches;
+4. vs Tiingo 2005–2024: AAPL, MSFT, JPM, XOM, SPY raw closes median |Δ| 0.0000%, actions 98–100%
+   (values compared within 0.1%: un-adjusting split-restated dividends carries vendor rounding);
+5. CIK 996/996. Recorded in the registry journal (`provider_accepted`).
+
 ### First acceptance run with the owner's key (2026-12-08) — 3/5, NOT ACCEPTED
 
 The key's subscription is the **Fundamentals** plan (full history: tickers, actions, sp500,

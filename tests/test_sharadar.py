@@ -214,3 +214,12 @@ def test_overlapping_dated_ticker_claims_become_unresolvable_not_guessed():
     from quantlab.data.security_master import UnknownIdentifier
     with pytest.raises(UnknownIdentifier):
         sm.resolve("RIF", "2012-01-25")
+
+
+def test_action_agreement_tolerates_unadjustment_rounding_only():
+    from quantlab.data.acceptance import check_price_agreement
+
+    bars = pd.DataFrame({"session": pd.to_datetime(["2012-08-08", "2012-08-09", "2012-08-10"]), "close": [620.0] * 3})
+    acts = lambda v: pd.DataFrame({"ex_date": pd.to_datetime(["2012-08-09"]), "action": ["dividend"], "value": [v]})  # noqa: E731
+    assert check_price_agreement([("AAPL", bars, bars, acts(2.6499), acts(2.65))]).passed
+    assert not check_price_agreement([("AAPL", bars, bars, acts(2.40), acts(2.65))]).passed

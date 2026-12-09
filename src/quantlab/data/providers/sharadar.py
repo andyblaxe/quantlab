@@ -582,8 +582,11 @@ class SharadarProvider(DataProvider):
     def get_daily_bars(self, symbols, start, end):
         frames = []
         tks = self._to_dataset_tickers(symbols)
-        for i in range(0, len(tks), 50):
-            frames.append(self.query("stocks", ticker=",".join(tks[i:i + 50]), **{"from": start, "to": end}))
+        table_of = dict(zip(self.tickers()["ticker"], self.tickers()["table"]))  # stocks vs funds (ETFs)
+        for table in PRICE_TABLES:
+            part = [t for t in tks if table_of.get(t, "stocks") == table]
+            for i in range(0, len(part), 50):
+                frames.append(self.query(table, ticker=",".join(part[i:i + 50]), **{"from": start, "to": end}))
         sep = pd.concat(frames, ignore_index=True)
         bars = parse_bars(sep, self.ids(), get_settings().bar_publication_delay_min)
         return Dataset("bars_daily", bars, Provenance(DataLabel.REAL, SOURCE))

@@ -1,7 +1,6 @@
 # PROJECT_STATE.md
 
-_Last updated: 2026-12-08, third session (owner chose Sharadar Prices, full history; Sharadar adapter
-and the 5-point acceptance test built and dry-run on the free sample; Kotegawa moving-average-deviation
+_Last updated: 2026-12-08, third session (Sharadar Prices, full history: adapter built and ACCEPTED 5/5; Kotegawa moving-average-deviation
 template added. PEAD and Kotegawa wait for the paid key and a passed acceptance test)._
 
 **Permanent rule (RESEARCH_METHODOLOGY.md §1a):** nothing with unresolved material research-integrity
@@ -175,10 +174,15 @@ estimates/PIT-membership providers: interface only.
    US$299/year; the US$29 card is the 5-year Bundle and is not enough). Built: `SharadarProvider`
    (security master keyed `SHARADAR:<permaticker>` with ticker/name/exchange history, CIKs, lifecycle
    events and delisting reasons; unadjusted bars; dividends restored to cash paid; S&P 500 intervals)
-   and `quantlab data sharadar-acceptance`. **Next, once `SHARADAR_API_KEY` is in `.env`:** run the
-   acceptance test; if all 5 pass, record it, build `sp500_pit` (MembershipUniverse, kind `stock_pit`)
+   and `quantlab data sharadar-acceptance`. **ACCEPTED 5/5 on 2026-12-08** (journal `provider_accepted`).
+   **Next:** build `sp500_pit` (MembershipUniverse, kind `stock_pit`)
    with bars for every member on each date, re-point EDGAR to the master's CIKs, then run PEAD and
-   Kotegawa. If any check fails, stop and report — do not run research on the data.
+   Kotegawa.
+2b. **Congressional trades (proposed, not started):** House Clerk periodic transaction reports (free;
+   yearly XML index with filing dates + one PDF per report). Signal = filing date (trades may be
+   disclosed up to 45 days late), purchases only, next-open entry, hold 21/63, vs S&P 500 and random
+   entries. Senate eFD left out pending the owner's decision (terms of use; Ethics in Government Act
+   commercial-use restriction). Prior: likely rejected (post-2012 studies find no outperformance).
 3. Built (adapter done): EDGAR 8-K Item 2.02 adapter (earnings announcement timestamps) + PEAD hypothesis via event study.
 3a. **Kotegawa template** (`generator.py`, `kotegawa_ma_deviation`): buy when close is 15/20/25% below
    the 25-day SMA, hold 1/3/5 sessions, next-open entry, `retail_largecap` costs — 9 exploratory specs,
