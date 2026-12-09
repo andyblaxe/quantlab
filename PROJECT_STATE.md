@@ -1,7 +1,7 @@
 # PROJECT_STATE.md
 
-_Last updated: 2026-12-08, third session (Sharadar Prices, full history: adapter built and ACCEPTED 5/5; Kotegawa moving-average-deviation
-template added. PEAD and Kotegawa wait for the paid key and a passed acceptance test)._
+_Last updated: 2026-12-09, third session (Sharadar ACCEPTED 5/5; `sp500_pit` built; Kotegawa (9) and PEAD (6)
+evaluated on it — all 15 REJECTED at screening; portfolio-accounting bug fixed)._
 
 **Permanent rule (RESEARCH_METHODOLOGY.md §1a):** nothing with unresolved material research-integrity
 problems — survivorship bias above all — may be promoted to ACCEPTED, PAPER_TRADING or LIVE_ELIGIBLE.
@@ -36,6 +36,20 @@ hypothesis.
 Reading: no trading hypothesis in v1 shows an after-cost edge on these ETFs. H-000007 is a measurement;
 a positive average premium is **not** evidence that selling options is profitable (needs option bid/ask
 data). Caveats: 20-symbol static universe of today's ETFs (SURVIVORSHIP_RISK flag).
+
+**Program 2 (2026-12-09), point-in-time S&P 500 (`sp500_pit`: Sharadar, delisted members included,
+2003–2012 train), development stage only, untouched test not opened.**
+
+| IDs | Hypothesis | Result | Where it stopped |
+|---|---|---|---|
+| H-000011…19 | Kotegawa: buy close 15/20/25% below 25-day SMA, hold 1/3/5 | all 9 REJECTED | screening: HAC p 0.33–0.96 |
+| H-000020…25 | PEAD: buy after earnings reaction earn_z > 1/1.5/2, hold 21/63 | all 6 REJECTED | screening: vs random entries p 0.64–0.99 |
+
+Reading: Kotegawa's average signal is positive (+0.3% to +4.0%/trade, beats random entries, p 0.001) but
+the profit sits in late-2008/March-2009 crash clusters that a 5-slot portfolio cannot collect (it fills
+with the first, worst falling knives; H-000013's taken trades average −0.7%). PEAD trades earn
++0.3%…+2.1% but no more than random entries in the same stocks over the same holds (market drift) —
+consistent with the literature that PEAD has decayed in large caps.
 
 ## 2. What is built
 
@@ -128,6 +142,11 @@ Simulated: §3 (calibration, demo). Real data: program v1 development-stage resu
 
 ## 6. Known limitations / open issues
 
+- **Daily portfolio series are not marked to market:** `trades_to_daily_returns` spreads each trade's
+  return evenly over its holding days, so daily volatility, Sharpe, Sortino and VaR are understated
+  (PEAD H-000020: 3% annual vol but a −44% drawdown). Totals, drawdowns, per-trade and random-entry
+  tests are unaffected; the HAC test uses lags ≥ the holding period, which only partly corrects the
+  smoothing. Fix: mark open positions to market with daily closes.
 - Stooq is blocked by a bot challenge (use Tiingo). FRED adapter has a working key but no v1 series use it.
 - Cboe VIX3M history starts ~2009, which starves H-000008 (INCONCLUSIVE).
 - **Survivorship (BLOCKING for single stocks):** Tiingo has almost no pre-2013 delisted prices and no
