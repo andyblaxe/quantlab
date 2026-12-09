@@ -27,6 +27,7 @@ Every table has `available_at` (tz-aware UTC): **when the system could first hav
 | Corporate actions (Tiingo) | ex-date session open (true announcement is earlier; conservative) |
 | Earnings events (EDGAR) | 8-K Item 2.02 acceptance time (to the second, UTC). Never early; can be late when the wire release precedes the filing, which can push day 0 one session late |
 | Index membership | announcement time; mask begins the day after announcement at the earliest |
+| Congressional trades (House PTRs) | max(open of the first NYSE session **after** the filing date, PDF posting time from the Clerk's `Last-Modified` header). The trade date is never a signal time |
 
 `session` columns are tz-naive trading dates validated against the XNYS calendar (`exchange_calendars`,
 history from 1990).
@@ -35,7 +36,7 @@ history from 1990).
 
 `bars_daily`, `bars_intraday`, `corporate_actions`, `earnings_events`, `earnings_estimates`,
 `option_quotes_eod`, `macro_series` (vintage rows), `index_membership`, `classifications`,
-`short_interest`, `fundamentals`. Schemas exist for all of them; **only `bars_daily`,
+`short_interest`, `fundamentals`, `congress_trades`, `congress_filings`. Schemas exist for all of them; **only `bars_daily`,
 `corporate_actions`, `earnings_events` and `macro_series` have working producers today** (see
 PROJECT_STATE.md).
 
@@ -95,6 +96,30 @@ Data problems follow the data into every result and are enforced by the promotio
 * Ticker → CIK uses SEC's **current** ticker map, so delisted/renamed issuers are missing
   (`SURVIVORSHIP_RISK`; DATA_GAPS.md G3). With a security master, fetch by CIK instead.
 
+## Congressional trades (House Clerk periodic transaction reports)
+
+`data/providers/house.py`, CLI `quantlab data fetch-house --years 2013-2026` (no key; raw files cached
+under `data/raw/house/`, requests throttled ≥ 0.5 s, generic User-Agent). The Senate (eFD) is out of
+scope: its site requires accepting terms of use and the Ethics in Government Act restricts commercial use.
+
+* Index: `{YEAR}FD.zip` → `{YEAR}FD.xml`, FilingType `P` = PTR. One PDF per PTR.
+* Electronic PDFs (DocID `2…`) are parsed; paper scans (DocID `8…`/`9…`, no text layer) are stored in
+  `congress_filings` with `text_status = "scanned"` and contribute no rows — never guessed (no OCR yet).
+* `congress_trades`: member, state/district, filing date, doc id, owner (SELF/SP/JT/DC), asset name,
+  ticker as disclosed (upper-cased), House asset-type code, tx type (P / S / S_PARTIAL / E), tx date,
+  notification date, amount range (upper bound from the standard STOCK Act ranges; NaN when open-ended),
+  filing status (New/Amended), posting time, and — after resolution — `security_id` and `resolve_status`.
+* **Signal time = filing.** Trades are disclosed up to 45 days late (often later); `tx_date` is for
+  measuring the lag only. `available_at` = max(next session open after the filing date, `posted_at`):
+  electronic reports are posted on the filing date (sometimes after the close), scans often the next
+  day after the open, so the filing date alone would be early for them.
+* Tickers → `security_id` with `SecurityMaster.resolve` as of the trade date (identity only), trying
+  share-class spellings (BRK.B / BRK-B / BRK/B / BRKB). Status `resolved | unknown | ambiguous | no_ticker`.
+* Text extraction: `pypdf` if installed, else macOS PDFKit via `osascript`. The parser was tuned on
+  PDFKit output (2014–2026 layouts); re-check the data-quality table if the backend changes.
+* Amended reports repeat transactions; deduplicate before research (`filing_status`).
+* Data quality per year: DATA_GAPS.md G8.
+
 ## Prices: raw storage, point-in-time adjustment
 
 Bars are stored **unadjusted**. `data/adjust.build_panel` constructs a forward total-return index:
@@ -136,6 +161,7 @@ queries run directly over Parquet.
 | Tiingo daily + actions | `TiingoProvider` | Parser tested; live untested; needs `TIINGO_API_KEY` | REAL; SURVIVORSHIP_RISK |
 | FRED / ALFRED | `FredProvider` | Parser tested; live untested; needs `FRED_API_KEY` | REAL (flag REVISABLE_NO_VINTAGE without vintages) |
 | Cboe indices (VIX, VIX3M, …) | `CboeIndexProvider` | Parser tested; live untested | REAL |
+| House periodic transaction reports | `HouseProvider` | Parser tested on fixtures; live fetch run 2026-12-08 | REAL |
 | Options EOD, intraday, estimates, PIT membership | — | **Interface only.** Paid data required (see PLAN.md §6) | — |
 
 Providers raise `CapabilityNotSupported` for anything they cannot supply and

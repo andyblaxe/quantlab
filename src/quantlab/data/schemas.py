@@ -285,11 +285,58 @@ SECURITY_EVENTS = TableSchema(
     description="Lifecycle events. Splits and dividends stay in corporate_actions.",
 )
 
+# --- congressional trading disclosures (see data/providers/house.py) ----------------------------
+CONGRESS_TRADES = TableSchema(
+    name="congress_trades",
+    columns={
+        "member": "str",
+        "state_district": "str",  # "NV03"; senators would carry the state only
+        "chamber": "str",  # "house"
+        "filing_date": "date",  # date the report was filed (no time of day is published)
+        "doc_id": "str",
+        "tx_index": "int",  # position of the transaction within its report (key tie-breaker)
+        "owner": "str",  # "SELF" | "SP" (spouse) | "JT" (joint) | "DC" (dependent child)
+        "asset_name": "str",
+        "ticker": "str",  # as disclosed, upper-cased; None when the filer gave none
+        "asset_type": "str",  # House asset-type code ("ST" stock, "EF" ETF, "OP" option, ...); "" if absent
+        "tx_type": "str",  # "P" | "S" | "S_PARTIAL" | "E" (exchange)
+        "tx_date": "date",  # trade date as disclosed — NEVER a signal time (up to 45 days before filing)
+        "amount_low": "float",  # disclosed range, USD
+        "amount_high": "float",  # NaN for open-ended ranges ("Over $50,000,000")
+        "available_at": "ts",  # max(next session open after filing_date, PDF posting time)
+        "source": "str",
+    },
+    optional={"notification_date": "date", "filing_status": "str", "posted_at": "ts",
+              "security_id": "str", "resolve_status": "str"},
+    key=("doc_id", "tx_index"),
+    description="Transactions disclosed in periodic transaction reports. The signal time is the filing,"
+    " never the trade date.",
+)
+
+CONGRESS_FILINGS = TableSchema(
+    name="congress_filings",
+    columns={
+        "doc_id": "str",
+        "year": "int",  # index year (also the PDF's folder on the Clerk's site)
+        "member": "str",
+        "state_district": "str",
+        "chamber": "str",
+        "filing_date": "date",
+        "text_status": "str",  # "parsed" | "no_transactions" | "scanned" | "missing"
+        "n_transactions": "int",
+        "available_at": "ts",
+        "source": "str",
+    },
+    optional={"posted_at": "ts"},
+    key=("doc_id",),
+    description="One row per periodic transaction report, with how far it could be machine-read.",
+)
+
 ALL_SCHEMAS: dict[str, TableSchema] = {
     s.name: s
     for s in [
         BARS_DAILY, BARS_INTRADAY, CORPORATE_ACTIONS, EARNINGS_EVENTS, EARNINGS_ESTIMATES,
         OPTION_QUOTES_EOD, MACRO_SERIES, INDEX_MEMBERSHIP, CLASSIFICATIONS, SHORT_INTEREST, FUNDAMENTALS,
-        SECURITIES, SECURITY_IDENTIFIERS, SECURITY_EVENTS,
+        SECURITIES, SECURITY_IDENTIFIERS, SECURITY_EVENTS, CONGRESS_TRADES, CONGRESS_FILINGS,
     ]
 }
