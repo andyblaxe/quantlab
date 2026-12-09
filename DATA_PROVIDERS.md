@@ -27,6 +27,27 @@ pays; nothing is bought by the assistant). Prices and terms change; confirm befo
   raw closes for AAPL/MSFT/JPM match Tiingo exactly (median and p99 |Δ| 0.0000%, 769 sessions) and
   12/12 dividends match. Pre-2013 prices and S&P 500 history need the paid key.
 
+### First acceptance run with the owner's key (2026-12-08) — 3/5, NOT ACCEPTED
+
+The key's subscription is the **Fundamentals** plan (full history: tickers, actions, sp500,
+fundamentals, daily, events), not **Prices** — both are US$39/month at full history. Bulk status is
+refused for `stocks`, `funds` and `metrics`; price requests outside the free sample return "Exceeds
+free tier". Results:
+
+1. pre-2013 exits — **not testable** (no price entitlement);
+2. reused/renamed tickers — **PASS 8/8** (DELL 2010/2020, PCLN, WM 2007 = Washington Mutual, LEH, WB,
+   FB, T 2004 = old AT&T);
+3. S&P 500 membership — **PASS**: 500–505 members on all 115 quarterly snapshots since 1998, 0
+   disagreements between add/remove intervals and snapshots;
+4. Tiingo agreement — MSFT and JPM agree (median |Δclose| 0.0000%, 80/80 actions); AAPL closes agree
+   but actions 50/56 (to investigate once prices are entitled); XOM and SPY not entitled;
+5. CIK coverage — **PASS 996/996** S&P 500 members since 2003.
+
+Master: 31,259 securities, 18,512 delisted, ticker history for 10,130. Five tickers (BPAC, GNCI, NORD,
+RIF, SPP) have overlapping dated claims in Sharadar's own actions; their overlapping days are made
+unresolvable rather than guessed. **Next:** switch the subscription to Prices (or Bundle full, US$69)
+and rerun `quantlab data sharadar-acceptance`.
+
 ## Requirements (from DATA_GAPS.md G1–G3)
 
 1. Delisted US stocks with daily prices back to ≤ 2004 (PEAD) and ideally ≤ 1998.

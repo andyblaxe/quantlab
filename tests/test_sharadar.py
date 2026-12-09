@@ -187,3 +187,30 @@ def test_acceptance_checks_on_fixture_master():
     assert not r.passed and r.summary == "2/3 correct"
     mem = parse_sp500_membership(_sp500(), ticker_map(_tickers()))
     assert check_cik_coverage(sm, mem).passed  # all three members carry a CIK
+
+
+def test_overlapping_dated_ticker_claims_become_unresolvable_not_guessed():
+    # vendor inconsistency: two dated ticker changes give RIF to two funds on 2012-01-25..26
+    t = pd.DataFrame([
+        ("funds", 1, "RIF2", "RMR REAL ESTATE INCOME FUND", "NYSE", "Y", "CEF", "", "", "2003-12-19", "2012-01-27", None),
+        ("funds", 2, "SEVN", "SEVEN HILLS REALTY TRUST", "NYSE", "N", "CEF", "", "", "2006-05-26", "2026-12-08", None),
+    ], columns=_tickers().columns)
+    a = pd.DataFrame([
+        ("2009-07-01", "tickerchangefrom", "RIF2", "", None, "RMR", "N/A"),
+        ("2009-07-01", "tickerchangeto", "RIF2", "", None, "RIF", "N/A"),
+        ("2012-01-27", "tickerchangefrom", "RIF2", "", None, "RIF", "N/A"),
+        ("2012-01-27", "tickerchangeto", "RIF2", "", None, "RIF2", "N/A"),
+        ("2012-01-25", "tickerchangefrom", "SEVN", "", None, "RAP", "N/A"),
+        ("2012-01-25", "tickerchangeto", "SEVN", "", None, "RIF", "N/A"),
+        ("2020-07-30", "tickerchangefrom", "SEVN", "", None, "RIF", "N/A"),
+        ("2020-07-30", "tickerchangeto", "SEVN", "", None, "RMRM", "N/A"),
+    ], columns=_actions().columns)
+    out = parse_security_master(t, a)
+    assert out["diagnostics"]["ambiguous_tickers"] == ["RIF"]
+    assert out["diagnostics"]["ambiguous_ticker_days_removed"] == 4  # 2 days x 2 claimants
+    sm = SecurityMaster(out["securities"], out["security_identifiers"], out["security_events"])
+    assert sm.resolve("RIF", "2011-06-01") == "SHARADAR:1"
+    assert sm.resolve("RIF", "2015-06-01") == "SHARADAR:2"
+    from quantlab.data.security_master import UnknownIdentifier
+    with pytest.raises(UnknownIdentifier):
+        sm.resolve("RIF", "2012-01-25")

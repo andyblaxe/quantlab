@@ -192,32 +192,60 @@ def _subtract(vf, vt, cf, ct) -> list[tuple]:
     return out
 
 
-def resolve_ticker_conflicts(rows: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+def _overlap(a_from, a_to, b_from, b_to):
+    big = pd.Timestamp.max.normalize()
+    lo = max(a_from, b_from)
+    hi = min(big if pd.isna(a_to) else a_to, big if pd.isna(b_to) else b_to)
+    return (lo, pd.NaT if hi == big else hi) if lo <= hi else None
+
+
+def resolve_ticker_conflicts(rows: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     """Make each market ticker belong to at most one security per day.
 
-    Higher-priority claims (dated ticker changes, then a delisted holder's own lifetime) keep their
-    interval; lower-priority, inferred claims are trimmed around them. Two *explicit* claims that
-    overlap are left alone so the security master rejects them loudly. Returns (rows, n_trimmed).
+    1. Higher-priority claims (dated ticker changes, then a delisted holder's own lifetime) keep their
+       interval; lower-priority, inferred claims are trimmed around them.
+    2. Two *dated* claims that still overlap are a vendor inconsistency (seen in Sharadar: SPAC units
+       and shares both labelled with one symbol, OTC and exchange listings sharing a symbol, change
+       dates a few days off). Nobody is guessed right: the overlapping days are removed from *every*
+       claimant, so resolving that ticker on those days fails loudly instead of returning a wrong
+       security. Prices are keyed by permanent id and are unaffected.
+
+    Returns (rows, {"trimmed": n, "ambiguous_tickers": [...], "ambiguous_days_removed": n}).
     """
-    kept, trimmed = [], 0
-    for _, g in rows.groupby("value", sort=False):
+    kept, trimmed, ambiguous, days_removed = [], 0, [], 0
+    for value, g in rows.groupby("value", sort=False):
         if g["security_id"].nunique() < 2:
             kept.append(g)
             continue
-        claims: list[tuple] = []
+        claims: list[list] = []  # [security_id, from, to, row]
         for r in g.sort_values(["priority", "valid_from"]).itertuples(index=False):
             pieces = [(r.valid_from, r.valid_to)]
             if r.priority != EXPLICIT:
-                for sid, cf, ct in claims:
+                for sid, cf, ct, _ in claims:
                     if sid != r.security_id:
                         pieces = [p for vf, vt in pieces for p in _subtract(vf, vt, cf, ct)]
-            if pieces != [(r.valid_from, r.valid_to)]:
-                trimmed += 1
-            for vf, vt in pieces:
-                claims.append((r.security_id, vf, vt))
-                kept.append(pd.DataFrame([{**r._asdict(), "valid_from": vf, "valid_to": vt}]))
+                if pieces != [(r.valid_from, r.valid_to)]:
+                    trimmed += 1
+            claims += [[r.security_id, vf, vt, r] for vf, vt in pieces]
+        windows = []
+        for i, (sa, fa, ta, _) in enumerate(claims):
+            for sb, fb, tb, _ in claims[i + 1:]:
+                if sa != sb and (w := _overlap(fa, ta, fb, tb)) is not None:
+                    windows.append(w)
+        if windows:
+            ambiguous.append(value)
+        for sid, vf, vt, r in claims:
+            pieces = [(vf, vt)]
+            for wf, wt in windows:
+                pieces = [p for a, b in pieces for p in _subtract(a, b, wf, wt)]
+            for a, b in pieces:
+                kept.append(pd.DataFrame([{**r._asdict(), "valid_from": a, "valid_to": b}]))
+            if windows:
+                full = ((pd.Timestamp.today().normalize() if pd.isna(vt) else vt) - vf).days + 1
+                left = sum(((pd.Timestamp.today().normalize() if pd.isna(b) else b) - a).days + 1 for a, b in pieces)
+                days_removed += max(0, full - left)
     out = pd.concat(kept, ignore_index=True) if kept else rows
-    return out, trimmed
+    return out, {"trimmed": trimmed, "ambiguous_tickers": sorted(ambiguous), "ambiguous_days_removed": days_removed}
 
 
 def parse_security_master(tickers: pd.DataFrame, actions: pd.DataFrame) -> dict[str, pd.DataFrame]:
@@ -286,7 +314,7 @@ def parse_security_master(tickers: pd.DataFrame, actions: pd.DataFrame) -> dict[
     tk = pd.DataFrame(tick_rows, columns=cols + ["priority"])
     for c in ("valid_from", "valid_to"):
         tk[c] = pd.to_datetime(tk[c]).astype("datetime64[ns]")
-    tk, n_trimmed = resolve_ticker_conflicts(tk)
+    tk, conflicts = resolve_ticker_conflicts(tk)
     ids = pd.concat([tk.drop(columns="priority"), pd.DataFrame(rows, columns=cols)], ignore_index=True)
     for c in ("valid_from", "valid_to"):
         ids[c] = pd.to_datetime(ids[c]).astype("datetime64[ns]")
@@ -318,7 +346,9 @@ def parse_security_master(tickers: pd.DataFrame, actions: pd.DataFrame) -> dict[
                      "counterparty_id", "cash_per_share", "shares_per_share", "detail"]]
     diagnostics = {
         "securities": len(sec), "delisted": int(gone.sum()),
-        "ticker_conflicts_trimmed": n_trimmed,
+        "ticker_conflicts_trimmed": conflicts["trimmed"],
+        "ambiguous_tickers": conflicts["ambiguous_tickers"],
+        "ambiguous_ticker_days_removed": conflicts["ambiguous_days_removed"],
         "with_ticker_change_history": int(tick["ticker"].nunique()),
         "with_cik": int(ids.loc[ids["id_type"] == "cik", "security_id"].nunique()),
     }
@@ -469,7 +499,11 @@ class SharadarProvider(DataProvider):
                 time.sleep(2 ** attempt)
                 continue
             if r.status_code in (401, 403):
-                raise ProviderNotConfigured(f"Sharadar refused the request ({r.status_code}): {r.text[:200]}")
+                hint = ""
+                if "free tier" in r.text or "includes this table" in r.text:
+                    hint = (f" — the subscription on this key does not include the '{table}' table "
+                            "(prices need the Prices or Bundle plan; Fundamentals has no prices)")
+                raise ProviderNotConfigured(f"Sharadar refused the request ({r.status_code}): {r.text[:120]}{hint}")
             r.raise_for_status()
             return r
         raise RuntimeError(f"Sharadar {table}: repeated server errors")  # pragma: no cover
