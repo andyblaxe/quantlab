@@ -9,6 +9,10 @@ Severity: **BLOCKING** (research of that kind cannot produce promotable evidence
 
 ## G1. Survivorship-free stock universe — BLOCKING for single-stock research
 
+_Status 2026-12-08: remedy chosen — Sharadar Prices, full history; adapter and acceptance test built
+(`data/providers/sharadar.py`, `quantlab data sharadar-acceptance`). Open until the paid key passes all
+five checks. G3 is closed by the same step (CIK per security from Sharadar's master)._
+
 **Gap.** No point-in-time list of which US stocks existed (and were index members) on each past date,
 with prices for the ones that later delisted.
 

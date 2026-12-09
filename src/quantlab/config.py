@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     fred_api_key: SecretStr | None = Field(default=None, alias="FRED_API_KEY")
     tiingo_api_key: SecretStr | None = Field(default=None, alias="TIINGO_API_KEY")
     edgar_user_agent: str | None = Field(default=None, alias="EDGAR_USER_AGENT")
+    sharadar_api_key: SecretStr | None = Field(default=None, alias="SHARADAR_API_KEY")
     orats_api_key: SecretStr | None = Field(default=None, alias="ORATS_API_KEY")
     polygon_api_key: SecretStr | None = Field(default=None, alias="POLYGON_API_KEY")
     norgate_export_dir: Path | None = Field(default=None, alias="NORGATE_EXPORT_DIR")
@@ -32,7 +33,7 @@ class Settings(BaseSettings):
     live_safety_review_file: Path | None = Field(default=None, alias="QUANTLAB_LIVE_SAFETY_REVIEW_FILE")
 
     @field_validator(
-        "fred_api_key", "tiingo_api_key", "edgar_user_agent", "orats_api_key",
+        "fred_api_key", "tiingo_api_key", "edgar_user_agent", "sharadar_api_key", "orats_api_key",
         "polygon_api_key", "norgate_export_dir", "live_safety_review_file", mode="before",
     )
     @classmethod

@@ -90,6 +90,24 @@ def data_fetch_earnings(symbols: str = typer.Option(..., help="comma list of sto
     typer.echo(f"earnings_events: {h} ({len(ds.frame)} rows, label={ds.label}, flags={sorted(ds.provenance.flags)})")
 
 
+@data_app.command("sharadar-acceptance")
+def data_sharadar_acceptance(skip_tiingo: bool = typer.Option(False, help="skip check 4 (needs TIINGO_API_KEY)")) -> None:
+    """Run the 5-point provider acceptance test against Sharadar (needs SHARADAR_API_KEY). Prints aggregates only."""
+    from quantlab.data.acceptance import run_sharadar_acceptance
+    from quantlab.data.providers.free import TiingoProvider
+    from quantlab.data.providers.sharadar import SharadarProvider
+    sh = SharadarProvider()
+    results = run_sharadar_acceptance(sh, None if skip_tiingo else TiingoProvider())
+    typer.echo(f"security master: {sh.last_diagnostics}")
+    for r in results:
+        typer.echo(f"[{'PASS' if r.passed else 'FAIL'}] {r.number}. {r.name}: {r.summary}")
+        for d in r.details:
+            typer.echo(f"      {d}")
+    n = sum(r.passed for r in results)
+    typer.echo(f"\n{n}/{len(results)} checks passed — " + ("ACCEPTED" if n == len(results) else "NOT ACCEPTED: do not rely on this provider yet"))
+    raise typer.Exit(0 if n == len(results) else 1)
+
+
 @data_app.command("list")
 def data_list() -> None:
     """List stored dataset versions."""

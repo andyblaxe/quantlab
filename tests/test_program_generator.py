@@ -4,12 +4,17 @@ import pytest
 
 from quantlab.backtest.costs import get_cost_model
 from quantlab.features import get_feature
-from quantlab.research.generator import TEMPLATES, BudgetExceeded, generate, register_batch
+from quantlab.research.data import ResearchData
+from quantlab.research.generator import (
+    TEMPLATES,
+    BudgetExceeded,
+    generate,
+    register_batch,
+)
 from quantlab.research.hypotheses import family_size
 from quantlab.research.measurements import conditional_forward, vrp
 from quantlab.research.program import UNIVERSES_V1, program_v1
 from quantlab.research.strategies import run_strategy, template_kind
-from quantlab.research.data import ResearchData
 
 
 def test_program_v1_is_well_formed():
@@ -70,3 +75,15 @@ def test_measurements(small_market):
     cf = conditional_forward(data, end, {"numerator": "SYN_VIX", "threshold": 25.0, "horizon": 21})
     assert cf["status"] == "OK" and cf["effective_n"] <= cf["n"]
     assert cf["details"]["fwd_vol_when_true"] > cf["details"]["fwd_vol_when_false"]  # GARCH persistence
+
+
+def test_kotegawa_template_expands_to_preregistered_grid():
+    t = TEMPLATES["kotegawa_ma_deviation"]
+    assert t.size() == 9 and t.notes["universe_requirement"] == "stock_pit"
+    specs = generate("kotegawa_ma_deviation", "sp500_pit")
+    assert {tuple(s.params["conditions"][0]) for s in specs} == {
+        ("sma_ratio(n=25)", "<", thr) for thr in (-0.25, -0.20, -0.15)}
+    assert {s.holding_period for s in specs} == {1, 3, 5}
+    assert all(s.cost_profile == "retail_largecap" and s.execution == "next_open" for s in specs)
+    mid = next(s for s in specs if s.params["conditions"][0][2] == -0.20)
+    assert len(mid.param_neighbors) == 2  # -0.25 and -0.15: robustness neighbours

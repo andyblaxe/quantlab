@@ -1,8 +1,8 @@
 # PROJECT_STATE.md
 
-_Last updated: 2026-09-27, second session (Phase 8 started on this Mac: real data ingested, program v1
-evaluated at development stage; EDGAR adapter built; survivorship audit done — PEAD paused pending
-the owner's data decision)._
+_Last updated: 2026-12-08, third session (owner chose Sharadar Prices, full history; Sharadar adapter
+and the 5-point acceptance test built and dry-run on the free sample; Kotegawa moving-average-deviation
+template added. PEAD and Kotegawa wait for the paid key and a passed acceptance test)._
 
 **Permanent rule (RESEARCH_METHODOLOGY.md §1a):** nothing with unresolved material research-integrity
 problems — survivorship bias above all — may be promoted to ACCEPTED, PAPER_TRADING or LIVE_ELIGIBLE.
@@ -155,7 +155,8 @@ Simulated: §3 (calibration, demo). Real data: program v1 development-stage resu
 
 ## 7. Current data providers
 
-Working live (2026-09-27): Tiingo daily bars + dividends/splits (`TIINGO_API_KEY`; free tier, keep
+Sharadar (2026-12-08): adapter built, free-sample dry run done (DATA_PROVIDERS.md "Decision"); paid
+key not yet configured. Working live (2026-09-27): Tiingo daily bars + dividends/splits (`TIINGO_API_KEY`; free tier, keep
 requests low), Cboe VIX/VIX3M (no key), FRED/ALFRED key verified (`FRED_API_KEY`), EDGAR user agent set
 (`EDGAR_USER_AGENT`). Stooq: blocked by a bot challenge. Synthetic: SIMULATED.
 
@@ -170,11 +171,20 @@ estimates/PIT-membership providers: interface only.
 1. ~~Get real data~~ — done 2026-09-27: `quantlab init`, `data fetch --provider tiingo`,
    `data fetch-macro`, `research register-program --name v1`, `research evaluate --all-registered`.
    Nothing in v1 reached FROZEN, so no untouched test is pending.
-2. **Owner decision pending:** survivorship-free data source (DATA_PROVIDERS.md recommends Sharadar,
-   subject to a quote; Norgate Platinum US$630/yr as alternative). Then write the vendor adapter
-   (`get_security_master`, bars/actions/membership keyed by security_id) and re-point EDGAR to CIKs.
-   PEAD (next item) waits for this; a current-members run could only ever be PRELIMINARY.
+2. **Sharadar (in progress).** Owner decided 2026-12-08: Prices plan, full history (US$39/month or
+   US$299/year; the US$29 card is the 5-year Bundle and is not enough). Built: `SharadarProvider`
+   (security master keyed `SHARADAR:<permaticker>` with ticker/name/exchange history, CIKs, lifecycle
+   events and delisting reasons; unadjusted bars; dividends restored to cash paid; S&P 500 intervals)
+   and `quantlab data sharadar-acceptance`. **Next, once `SHARADAR_API_KEY` is in `.env`:** run the
+   acceptance test; if all 5 pass, record it, build `sp500_pit` (MembershipUniverse, kind `stock_pit`)
+   with bars for every member on each date, re-point EDGAR to the master's CIKs, then run PEAD and
+   Kotegawa. If any check fails, stop and report — do not run research on the data.
 3. Built (adapter done): EDGAR 8-K Item 2.02 adapter (earnings announcement timestamps) + PEAD hypothesis via event study.
+3a. **Kotegawa template** (`generator.py`, `kotegawa_ma_deviation`): buy when close is 15/20/25% below
+   the 25-day SMA, hold 1/3/5 sessions, next-open entry, `retail_largecap` costs — 9 exploratory specs,
+   to be registered on `sp500_pit` before any of its data is loaded. A small-cap variant (closer to
+   what Kotegawa actually traded) needs a broader PIT universe built from all listed Sharadar stocks
+   with a point-in-time liquidity filter, and the `retail_smallcap` cost profile.
 4. Hypothesis templates for pairs/spreads (using `relative_value.py`) and ML-model hypotheses (using
    `models.py`) so they flow through the same pipeline, multiple-testing and vault.
 5. Clustered (by date) bootstrap for event studies; `slow` test marker.

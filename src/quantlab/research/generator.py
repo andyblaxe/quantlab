@@ -21,7 +21,12 @@ import itertools
 from dataclasses import dataclass, field
 from typing import Any
 
-from quantlab.research.hypotheses import DuplicateHypothesis, HypothesisSpec, Mechanism, register_hypothesis
+from quantlab.research.hypotheses import (
+    DuplicateHypothesis,
+    HypothesisSpec,
+    Mechanism,
+    register_hypothesis,
+)
 from quantlab.research.registry import Registry
 
 
@@ -70,6 +75,18 @@ TEMPLATES: dict[str, Template] = {
         "Trend persistence; tested against buy-and-hold on the same universe.",
         "state_position", ("sma_ratio(n=50)", "sma_ratio(n=100)", "sma_ratio(n=200)", "sma_slope(n=50,k=5)"),
         (0.0,), ">", (21,), execution="next_close"),
+    # Takashi Kotegawa ("BNF"): bought stocks that had fallen far below their 25-day moving average
+    # (a large negative 乖離率 / deviation rate) during panics and sold into the rebound within days.
+    # Tested here as a hypothesis about US stocks, not a reproduction of his Japanese record. Needs a
+    # point-in-time stock universe: on current index members every crashed stock in the sample is one
+    # that recovered, so survivorship bias inflates exactly this kind of strategy.
+    "kotegawa_ma_deviation": Template(
+        "kotegawa_ma_deviation", Mechanism.LIQUIDITY, "mean_reversion",
+        "Forced and panic selling can push prices far below recent value; liquidity providers who buy "
+        "deep deviations below the 25-day average may be paid as prices revert (Kotegawa's rule).",
+        "threshold_event", ("sma_ratio(n=25)",), (-0.25, -0.20, -0.15), "<", (1, 3, 5),
+        cost_profile="retail_largecap",
+        notes={"origin": "Takashi Kotegawa (BNF), Tokyo, 2000s", "universe_requirement": "stock_pit"}),
 }
 
 
