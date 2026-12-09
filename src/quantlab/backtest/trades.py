@@ -8,6 +8,10 @@ Feasibility rules (never assume fills that could not have happened):
 
 * no entry if the entry bar is missing or has zero volume — recorded as ``unfilled``;
 * if the exit bar is missing, exit at the next available bar (recorded as ``delayed_exit``);
+* if the security stops trading for good while the trade is open (delisting: no bar ever again before
+  the data ends), exit at its LAST close (recorded as ``delisted_exit``). Dropping such trades would
+  re-introduce survivorship bias through the engine. The last close overstates the outcome when the
+  delisting value is lower (bankruptcy) — delisting returns are a known gap (DATA_GAPS.md G2);
 * optionally, no overlapping trades in the same symbol (``allow_overlap=False``).
 
 Returns use the forward-adjusted panel (so dividends and splits are included); costs use the cost
@@ -37,7 +41,7 @@ class TradeConfig:
 
 
 TRADE_COLUMNS = ["symbol", "signal_session", "decision_available_at", "entry_session", "entry_time", "exit_session",
-                 "direction", "entry_price_raw", "gross_ret", "cost_frac", "net_ret", "participation", "delayed_exit"]
+                 "direction", "entry_price_raw", "gross_ret", "cost_frac", "net_ret", "participation", "delayed_exit", "delisted_exit"]
 
 
 def generate_trades(panel: dict[str, pd.DataFrame], signal: pd.DataFrame, cfg: TradeConfig,
@@ -58,6 +62,10 @@ def generate_trades(panel: dict[str, pd.DataFrame], signal: pd.DataFrame, cfg: T
     cal = get_calendar()
     fill_times = cal.session_opens(sessions) if cfg.execution == "next_open" else cal.session_closes(sessions)
     S = sig[symbols].to_numpy(dtype=float)
+    close_adj = panel["close"][symbols].to_numpy(dtype=float)
+    has_bar = ~np.isnan(close_adj)
+    # index of each symbol's last bar; a symbol "ends" (delists) if that is before the panel's end
+    last_bar = np.where(has_bar.any(axis=0), T - 1 - np.argmax(has_bar[::-1], axis=0), -1)
 
     trades, unfilled = [], []
     for j, sym in enumerate(symbols):
@@ -73,21 +81,28 @@ def generate_trades(panel: dict[str, pd.DataFrame], signal: pd.DataFrame, cfg: T
                 unfilled.append((sym, sessions[t], "no_tradeable_entry_bar"))
                 continue
             x = e + cfg.holding
-            if x >= T:
+            ended = last_bar[j] < T - 1  # the security stopped trading before the data ends
+            if x >= T and not (ended and x > last_bar[j]):
                 continue  # outcome unknown: excluded, never extrapolated
-            delayed = False
-            while x < T and (np.isnan(px[x, j]) or not (vol[x, j] > 0)):
-                x += 1
-                delayed = True
-            if x >= T:
-                continue
+            delayed = delisted = False
+            if ended and x > last_bar[j]:
+                x, delisted = int(last_bar[j]), True  # stopped trading before the planned exit
+            else:
+                while x < T and (np.isnan(px[x, j]) or not (vol[x, j] > 0)):
+                    x += 1
+                    delayed = True
+                if x > last_bar[j] and last_bar[j] < T - 1:
+                    x, delisted, delayed = int(last_bar[j]), True, False
+                if x >= T:
+                    continue
             decision_avail = avail.iat[t, j] if avail is not None else cal.daily_bar_available_at(sessions[t:t + 1])[0]
             if pd.isna(decision_avail):
                 unfilled.append((sym, sessions[t], "signal_on_missing_bar"))
                 continue
             if not fill_times[e] > decision_avail:
                 raise AssertionError(f"{sym}: entry {fill_times[e]} not after decision availability {decision_avail}")
-            gross = direction * (px[x, j] / px[e, j] - 1.0)
+            exit_px = close_adj[x, j] if delisted else px[x, j]  # last close when it stopped trading
+            gross = direction * (exit_px / px[e, j] - 1.0)
             n = cfg.notional
             c = float(cost.round_trip_frac(n, raw_px[e, j], adv[t, j], dvol[t, j]))
             if direction < 0 and not cost.allow_short:
@@ -96,7 +111,7 @@ def generate_trades(panel: dict[str, pd.DataFrame], signal: pd.DataFrame, cfg: T
                 c += cost.short_borrow_bps_annual / 1e4 * (x - e) / 252
             part = n / adv[t, j] if adv[t, j] > 0 else np.inf
             trades.append((sym, sessions[t], decision_avail, sessions[e], fill_times[e], sessions[x], direction,
-                           raw_px[e, j], gross, c, gross - c, part, delayed))
+                           raw_px[e, j], gross, c, gross - c, part, delayed, delisted))
             busy_until = x
     tr = pd.DataFrame(trades, columns=TRADE_COLUMNS)
     un = pd.DataFrame(unfilled, columns=["symbol", "signal_session", "reason"])

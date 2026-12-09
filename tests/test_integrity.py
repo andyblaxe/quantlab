@@ -182,3 +182,19 @@ def test_finding_after_promotion_stops_paper_trading_and_live_eligibility(regist
     assert not le["research_integrity"]["passed"] and not le["eligible"]
     with pytest.raises(InvalidTransition):
         transition(registry, "SIG-1", SignalStatus.LIVE_ELIGIBLE, "promote", approved_by="owner")
+
+
+def test_delisting_assumption_that_flips_the_result_blocks_promotion():
+    import pandas as pd
+
+    from quantlab.research.integrity import automatic_findings, delisting_sensitivity
+
+    # 30 ordinary winners and one delisting: survives the -30% haircut on that exit
+    tr = pd.DataFrame({"net_ret": [0.02] * 30 + [-0.01], "delisted_exit": [False] * 30 + [True]})
+    robust = delisting_sensitivity(tr)
+    assert robust["n_delisted_exits"] == 1 and not robust["conclusion_depends_on_delisting_assumption"]
+    fragile = delisting_sensitivity(pd.DataFrame({"net_ret": [0.01, 0.01, 0.05], "delisted_exit": [False, False, True]}))
+    assert fragile["conclusion_depends_on_delisting_assumption"]  # +2.3% -> negative with -30% on the exit
+    cats = [f.category for f in automatic_findings({"Integrity_Inputs": {"delisting": fragile}})]
+    assert "UNRELIABLE_PRICES" in cats
+    assert not [f for f in automatic_findings({"Integrity_Inputs": {"delisting": robust}}) if f.category == "UNRELIABLE_PRICES"]

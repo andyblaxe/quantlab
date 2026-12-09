@@ -210,11 +210,22 @@ def spells_to_trades(weights: pd.DataFrame, panel, execution: str, cost_frac_per
                                        "entry_price_raw", "gross_ret", "cost_frac", "net_ret"])
 
 
+def _eligibility(eligible: pd.DataFrame | None, index: pd.Index, symbols: list[str]) -> pd.DataFrame | None:
+    """Point-in-time universe membership (session x symbol, True = may be entered/held), aligned."""
+    if eligible is None:
+        return None
+    return eligible.reindex(index=index, columns=symbols).fillna(False).astype(bool)
+
+
 def run_strategy(panel: dict[str, pd.DataFrame], name: str, params: dict[str, Any], symbols: list[str],
                  cost: CostModel, holding: int = 5, execution: str = "next_open", capital: float = 100_000.0,
-                 max_concurrent: int = 5, notional: float | None = None) -> StrategyRun:
+                 max_concurrent: int = 5, notional: float | None = None,
+                 eligible: pd.DataFrame | None = None) -> StrategyRun:
+    """``eligible`` (optional) restricts a point-in-time universe: a signal or position on a session
+    when the security was not a (known) member is dropped. Exits of open trades are unaffected."""
     cache: dict = {}
     symbols = [s for s in symbols if s in panel["close"].columns]
+    elig = _eligibility(eligible, panel["close"].index, symbols)
     kind = template_kind(name)
     if kind == "segment":
         return segment_run(panel, params, symbols, cost, capital, max_concurrent)
@@ -222,6 +233,8 @@ def run_strategy(panel: dict[str, pd.DataFrame], name: str, params: dict[str, An
         raise ValueError("measurement hypotheses are evaluated by quantlab.research.measurements, not run_strategy")
     if kind == "event":
         sig = SIGNAL_TEMPLATES[name](panel, params, symbols, cache)
+        if elig is not None:
+            sig = sig.where(elig.reindex(index=sig.index, columns=sig.columns).fillna(False), 0.0)
         notional = notional or capital / max_concurrent
         tr, un = generate_trades(panel, sig, TradeConfig(holding=holding, execution=execution, notional=notional), cost)
         idx = panel["close"].index
@@ -230,6 +243,11 @@ def run_strategy(panel: dict[str, pd.DataFrame], name: str, params: dict[str, An
         return StrategyRun(tr, dg, dn, kind, {"n_signals": int((sig != 0).sum().sum()), "n_unfilled": len(un),
                                                "avg_participation": float(tr["participation"].mean()) if len(tr) else np.nan})
     w = POSITION_TEMPLATES[name](panel, params, symbols, cache)
+    if elig is not None:
+        e = elig.reindex(index=w.index, columns=w.columns).fillna(False) & panel["close"][w.columns].notna()
+        w = w.where(e, 0.0)
+        if name == "buy_and_hold":  # equal weight across the members of that day
+            w = w.div(w.sum(axis=1).replace(0.0, np.nan), axis=0).fillna(0.0)
     res = run_portfolio_backtest(panel, w, BacktestConfig(capital=capital, execution=execution, cost_model=cost))
     one_side = (cost.half_spread_bps + cost.slippage_bps) / 1e4
     tr = spells_to_trades(w, panel, execution, one_side)

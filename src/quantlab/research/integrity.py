@@ -152,6 +152,29 @@ class Assessment:
         return [f"{f.kind} {f.category}: {f.detail}" for f in self.blocking]
 
 
+# Shumway (1997): when a delisting return is missing, assume about -30% for performance delistings.
+SHUMWAY_DELISTING_HAIRCUT = -0.30
+
+
+def delisting_sensitivity(trades: pd.DataFrame, haircut: float = SHUMWAY_DELISTING_HAIRCUT) -> dict:
+    """How much the result leans on trades that exited at a delisted security's last close.
+
+    The vendor has no delisting returns (DATA_GAPS.md G2), so those exits use the last close, which
+    overstates bankruptcies. Re-score every such exit with an extra ``haircut`` (conservative: it also
+    hits acquisitions, which usually pay a premium) and report whether the sign of the mean net trade
+    return survives.
+    """
+    if trades is None or not len(trades) or "delisted_exit" not in trades:
+        return {"n_delisted_exits": 0}
+    d = trades["delisted_exit"].astype(bool)
+    net = trades["net_ret"].astype(float)
+    stressed = net.where(~d, (1 + net) * (1 + haircut) - 1)
+    out = {"n_delisted_exits": int(d.sum()), "share": float(d.mean()), "haircut": haircut,
+           "mean_net": float(net.mean()), "mean_net_stressed": float(stressed.mean())}
+    out["conclusion_depends_on_delisting_assumption"] = bool(d.any() and out["mean_net"] > 0 >= out["mean_net_stressed"])
+    return out
+
+
 # ---------------------------------------------------------------------------------------------
 def automatic_findings(record: dict, crit: AcceptanceCriteria | None = None) -> list[Finding]:
     """Problems visible in one signal-record version (present-and-bad rules), judged against the
@@ -169,6 +192,12 @@ def automatic_findings(record: dict, crit: AcceptanceCriteria | None = None) -> 
         out.append(Finding(I.TEST_CONTAMINATION.value, "untouched test partition was accessed more than once"))
     if inputs.get("leakage"):
         out.append(Finding(I.DATA_LEAKAGE.value, str(inputs["leakage"])))
+    dl = inputs.get("delisting") or {}
+    if dl.get("conclusion_depends_on_delisting_assumption"):
+        out.append(Finding(I.UNRELIABLE_PRICES.value,
+                           f"{dl['n_delisted_exits']} trades exited at a delisted security's last close; with the "
+                           f"Shumway {dl['haircut']:.0%} delisting haircut the mean net trade return turns "
+                           f"{dl['mean_net_stressed']:.4f} (no delisting returns, DATA_GAPS.md G2)"))
     for issue in inputs.get("data_quality_issues") or []:
         cat = VALIDATION_ERROR_ISSUES.get(issue.get("check"), I.OTHER_DEFECT)
         out.append(Finding(cat.value, f"{issue.get('table')}: forced save with validation error "

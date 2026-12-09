@@ -77,6 +77,21 @@ EVENT_TYPE = {  # actions.action -> security_events.event_type (one event per ty
 }
 
 
+def redact(text: str, secret: str) -> str:
+    return text.replace(secret, "<redacted>") if secret else text
+
+
+def ticker_batches(tickers: list[str], max_chars: int = 200, max_count: int = 30) -> list[list[str]]:
+    """Split a ticker list to fit the API's ``ticker`` limits: 200 characters and 30 tickers."""
+    out, cur = [], []
+    for t in tickers:
+        if cur and (len(",".join(cur + [t])) > max_chars or len(cur) >= max_count):
+            out.append(cur)
+            cur = []
+        cur.append(t)
+    return out + ([cur] if cur else [])
+
+
 def security_id(permaticker) -> str:
     return f"{SOURCE.upper()}:{int(permaticker)}"
 
@@ -504,7 +519,9 @@ class SharadarProvider(DataProvider):
                     hint = (f" — the subscription on this key does not include the '{table}' table "
                             "(prices need the Prices or Bundle plan; Fundamentals has no prices)")
                 raise ProviderNotConfigured(f"Sharadar refused the request ({r.status_code}): {r.text[:120]}{hint}")
-            r.raise_for_status()
+            if r.is_error:
+                # never let the key reach logs or tracebacks (httpx errors include the full URL)
+                raise RuntimeError(f"Sharadar {table}: HTTP {r.status_code}: {redact(r.text[:300], self._key())}")
             return r
         raise RuntimeError(f"Sharadar {table}: repeated server errors")  # pragma: no cover
 
@@ -585,16 +602,16 @@ class SharadarProvider(DataProvider):
         table_of = dict(zip(self.tickers()["ticker"], self.tickers()["table"]))  # stocks vs funds (ETFs)
         for table in PRICE_TABLES:
             part = [t for t in tks if table_of.get(t, "stocks") == table]
-            for i in range(0, len(part), 50):
-                frames.append(self.query(table, ticker=",".join(part[i:i + 50]), **{"from": start, "to": end}))
+            for batch in ticker_batches(part):
+                frames.append(self.query(table, ticker=",".join(batch), **{"from": start, "to": end}))
         sep = pd.concat(frames, ignore_index=True)
         bars = parse_bars(sep, self.ids(), get_settings().bar_publication_delay_min)
         return Dataset("bars_daily", bars, Provenance(DataLabel.REAL, SOURCE))
 
     def get_corporate_actions(self, symbols, start, end):
         tks = self._to_dataset_tickers(symbols)
-        frames = [self.query("actions", ticker=",".join(tks[i:i + 50]), **{"from": "1997-01-01", "to": end})
-                  for i in range(0, len(tks), 50)]
+        frames = [self.query("actions", ticker=",".join(b), **{"from": "1997-01-01", "to": end})
+                  for b in ticker_batches(tks)]
         acts = parse_corporate_actions(pd.concat(frames, ignore_index=True), self.ids())
         acts = acts[(acts["ex_date"] >= pd.Timestamp(start)) & (acts["ex_date"] <= pd.Timestamp(end))]
         return Dataset("corporate_actions", acts.reset_index(drop=True), Provenance(DataLabel.REAL, SOURCE))

@@ -34,7 +34,7 @@ from quantlab.research.catalog import (
     RESEARCH_GRADE, InvalidTransition, SignalStatus, evidence_grade, latest_record, signal_id_for, transition,
     upsert_record,
 )
-from quantlab.research.integrity import assess
+from quantlab.research.integrity import assess, delisting_sensitivity
 from quantlab.research.data import ResearchData
 from quantlab.research.hypotheses import (
     HypothesisSpec, HypothesisStatus, advance_hypothesis, hypothesis_status, load_hypothesis, require_registered,
@@ -82,11 +82,20 @@ class ResearchPipeline:
         return run_strategy(panel, spec.strategy, params if params is not None else spec.params,
                             self.data.universes[spec.universe], cost or get_cost_model(spec.cost_profile),
                             holding=spec.holding_period, execution=spec.execution, capital=self.capital,
-                            max_concurrent=self.max_concurrent)
+                            max_concurrent=self.max_concurrent, eligible=self.data.universe_masks.get(spec.universe))
+
+    def _eligible(self, spec: HypothesisSpec, index: pd.Index) -> pd.DataFrame:
+        """Session x symbol eligibility for the hypothesis' universe (all True for fixed lists)."""
+        cols = list(self.data.universes[spec.universe])
+        mask = self.data.universe_masks.get(spec.universe)
+        if mask is None:
+            return pd.DataFrame(True, index=index, columns=cols)
+        return mask.reindex(index=index, columns=cols).fillna(False).astype(bool)
 
     def _benchmark_daily(self, panel, spec: HypothesisSpec) -> pd.Series:
         bh = run_strategy(panel, "buy_and_hold", {}, self.data.universes[spec.universe],
-                          get_cost_model(spec.cost_profile), execution=spec.execution, capital=self.capital)
+                          get_cost_model(spec.cost_profile), execution=spec.execution, capital=self.capital,
+                          eligible=self.data.universe_masks.get(spec.universe))
         return bh.daily_net
 
     def _warmup_end(self, spec: HypothesisSpec) -> pd.Timestamp:
@@ -124,7 +133,7 @@ class ResearchPipeline:
             }
             p_parts = [out["excess_vs_buy_and_hold"]["p_value"]]
         elif template_kind(spec.strategy) in ("event", "position") and len(tr) >= 5:
-            elig = pd.DataFrame(True, index=fwd.index, columns=self.data.universes[spec.universe])
+            elig = self._eligible(spec, fwd.index)  # random entries only where the strategy could have entered
             out["random_entry"] = random_entry_test(tr, fwd, n_perm=self.n_perm, seed=self.seed, eligible=elig).to_dict()
             p_parts.append(out["random_entry"]["p_value"])
         if len(tr) >= 5:
@@ -232,7 +241,9 @@ class ResearchPipeline:
         if not feats:
             return None
         a, b = self.bounds["train"]
-        x = get_feature(feats[0]).compute(dev_panel)[self.data.universes[spec.universe]]
+        cols = [c for c in self.data.universes[spec.universe] if c in dev_panel["close"].columns]
+        x = get_feature(feats[0]).compute(dev_panel)[cols]
+        x = x.where(self._eligible(spec, x.index)[cols])  # point-in-time members only
         y = fwd[x.columns]
         x, y = x.loc[a:b], y.loc[a:b]
         if x.shape[1] >= 5:
@@ -431,7 +442,8 @@ class ResearchPipeline:
             "monte_carlo": mc,
             "integrity_inputs": {"lookahead_failures": self._lookahead_check(dev, spec), "cost_model": cm.to_dict(),
                                  "execution": spec.execution,
-                                 "data_quality_issues": list(self.data.quality_issues)},
+                                 "data_quality_issues": list(self.data.quality_issues),
+                                 "delisting": delisting_sensitivity(dev_trades)},
         }
         eid = self.reg.append("experiments", {"hypothesis_id": hid, "kind": "development",
                                               "status": (validation or screening).outcome}, results)

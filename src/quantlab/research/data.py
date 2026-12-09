@@ -26,6 +26,9 @@ class ResearchData:
     # validation ERRORs of datasets that were force-saved ({table, check, count}); each one is a
     # research-integrity finding on every result that uses this data (research/integrity.py)
     quality_issues: list[dict] = field(default_factory=list)
+    # point-in-time universes: session x symbol eligibility (True = member, and known to be one).
+    # Universes without a mask are fixed lists (ETF sets).
+    universe_masks: dict[str, pd.DataFrame] = field(default_factory=dict)
 
     @property
     def label(self) -> DataLabel:

@@ -10,9 +10,9 @@ import typer
 from quantlab.config import get_settings
 
 app = typer.Typer(help="QuantLab: local quantitative research laboratory (research only; no live trading).",
-                  no_args_is_help=True)
-data_app = typer.Typer(help="Fetch, validate and store market data.", no_args_is_help=True)
-research_app = typer.Typer(help="Register and evaluate hypotheses.", no_args_is_help=True)
+                  no_args_is_help=True, pretty_exceptions_show_locals=False)
+data_app = typer.Typer(help="Fetch, validate and store market data.", no_args_is_help=True, pretty_exceptions_show_locals=False)
+research_app = typer.Typer(help="Register and evaluate hypotheses.", no_args_is_help=True, pretty_exceptions_show_locals=False)
 app.add_typer(data_app, name="data")
 app.add_typer(research_app, name="research")
 
@@ -108,6 +108,41 @@ def data_sharadar_acceptance(skip_tiingo: bool = typer.Option(False, help="skip 
     raise typer.Exit(0 if n == len(results) else 1)
 
 
+@data_app.command("fetch-sp500-pit")
+def data_fetch_sp500_pit(start: str = typer.Option("2002-01-01", help="bars from (a year of warm-up before 2003)"),
+                         members_since: str = "2003-01-01", end: str = typer.Option(None)) -> None:
+    """Survivorship-free S&P 500 dataset from Sharadar: every member since ``members_since`` (including
+    delisted ones), its bars and actions, the membership intervals and SPY. Stored under 'sp500_pit'."""
+    import pandas as pd
+
+    from quantlab.data.providers.sharadar import SharadarProvider
+    from quantlab.data.store import DataStore
+    from quantlab.provenance import Dataset
+    from quantlab.research.session import SP500_PIT
+    end = end or str(pd.Timestamp.today().date())
+    sh = SharadarProvider()
+    st = DataStore(get_settings().store_dir)
+    mem = sh.get_index_membership("SP500")
+    m = mem.frame
+    m = m[m["end_date"].isna() | (m["end_date"] > pd.Timestamp(members_since))].reset_index(drop=True)
+    mem = Dataset("index_membership", m, mem.provenance)
+    ids = sh.ids()
+    spy = ids["SPY"]
+    syms = sorted(set(m["symbol"])) + [spy]
+    typer.echo(f"members since {members_since}: {len(syms) - 1} securities (+ SPY {spy}); downloading bars {start}→{end}")
+    bars = sh.get_daily_bars(syms, start, end)
+    actions = sh.get_corporate_actions(syms, start, end)
+    missing = sorted(set(syms) - set(bars.frame["symbol"]))
+    typer.echo(f"bars: {len(bars.frame):,} rows for {bars.frame['symbol'].nunique()} securities; "
+               f"no bars for {len(missing)}: {missing[:10]}")
+    typer.echo(f"index_membership: {st.save('index_membership', mem, name=SP500_PIT)} ({len(m)} intervals)")
+    typer.echo(f"corporate_actions: {st.save('corporate_actions', actions, name=SP500_PIT)} ({len(actions.frame):,} rows)")
+    typer.echo(f"bars_daily: {st.save('bars_daily', bars, name=SP500_PIT, actions=actions.frame)}")
+    sm = sh.get_security_master()
+    for name, ds in sm.items():
+        typer.echo(f"{name}: {st.save(name, ds, name=SP500_PIT)} ({len(ds.frame):,} rows)")
+
+
 @data_app.command("list")
 def data_list() -> None:
     """List stored dataset versions."""
@@ -147,16 +182,22 @@ def generate(template: str, universe: str, budget: int = 24, demo: bool = False)
     typer.echo(f"registered {len(ids)}: {', '.join(ids)}")
 
 
-def _pipeline(demo: bool):
+def _pipeline(demo: bool, universe: str | None = None):
+    """Pipeline on the dataset that holds ``universe`` (the ETF program's data by default)."""
     from quantlab.research.session import (
-        DEMO_PLAN, demo_data, demo_market, ensure_split_plan, load_split_plan, make_pipeline, real_data,
+        DATA_LOADERS, DEMO_PLAN, demo_data, demo_market, ensure_split_plan, load_split_plan, make_pipeline, real_data,
     )
     ws = _ws(demo)
     if demo:
         plan = ensure_split_plan(ws, DEMO_PLAN, "demo split plan (SIMULATED data)")
         return ws, make_pipeline(ws, demo_data(demo_market()), plan)
     plan = ensure_split_plan(ws, load_split_plan(), "initial project split plan")
-    return ws, make_pipeline(ws, real_data(), plan)
+    return ws, make_pipeline(ws, DATA_LOADERS.get(universe, lambda: real_data())(), plan)
+
+
+def _universe_of(ws, hid: str) -> str:
+    from quantlab.research.hypotheses import load_hypothesis
+    return load_hypothesis(ws.registry, hid).universe
 
 
 @research_app.command("evaluate")
@@ -164,21 +205,26 @@ def evaluate(hypothesis_id: Optional[str] = typer.Argument(None), all_registered
              demo: bool = False) -> None:
     """Run development-stage evaluation (never touches the untouched test partition)."""
     from quantlab.research.hypotheses import HypothesisStatus, hypothesis_status
-    ws, pipe = _pipeline(demo)
+    ws = _ws(demo)
     ids = [hypothesis_id] if hypothesis_id else [
         h["id"] for h in ws.registry.find("hypotheses")
         if hypothesis_status(ws.registry, h["id"]) == HypothesisStatus.REGISTERED] if all_registered else []
     if not ids:
         raise typer.BadParameter("give a hypothesis id or --all-registered")
+    pipes: dict = {}
     for hid in ids:
-        out = pipe.evaluate(hid)
+        key = None if demo else _universe_of(ws, hid)
+        if key not in pipes:  # one dataset load per universe's dataset
+            pipes[key] = _pipeline(demo, key)[1]
+        out = pipes[key].evaluate(hid)
         typer.echo(f"{hid} → {out['signal_status']}: {out['conclusion']}\n    next: {out['next_step']}")
 
 
 @research_app.command("test")
 def untouched_test(hypothesis_id: str, demo: bool = False) -> None:
     """Open the vault ONCE for a FROZEN hypothesis and evaluate it on untouched data."""
-    ws, pipe = _pipeline(demo)
+    ws = _ws(demo)
+    ws, pipe = _pipeline(demo, None if demo else _universe_of(ws, hypothesis_id))
     out = pipe.run_untouched_test(hypothesis_id)
     typer.echo(f"{hypothesis_id} → {out['signal_status']}: {out['conclusion']}\n    next: {out['next_step']}")
 

@@ -79,9 +79,9 @@ def real_data(settings: Settings | None = None) -> ResearchData:
     """Assemble ResearchData from the local store (latest versions). Raises if nothing is stored."""
     s = settings or get_settings()
     st = DataStore(s.store_dir)
-    bars = st.load("bars_daily")
+    bars = st.load("bars_daily", name="bars_daily")  # the ETF program's data, never another named set
     try:
-        actions = st.load("corporate_actions")
+        actions = st.load("corporate_actions", name="corporate_actions")
     except KeyError:
         actions = None
     macro = {}
@@ -95,6 +95,39 @@ def real_data(settings: Settings | None = None) -> ResearchData:
     data.quality_issues = forced_validation_errors(st, [("bars_daily", bars), ("corporate_actions", actions),
                                                         *[("macro_series", m) for m in macro.values()]])
     return data
+
+
+SP500_PIT = "sp500_pit"  # dataset name in the store and universe name in hypotheses
+
+
+def sp500_pit_data(settings: Settings | None = None) -> ResearchData:
+    """Survivorship-free S&P 500 research data (Sharadar, accepted 5/5 on 2026-12-08).
+
+    Universe ``sp500_pit`` = every security that was a member at any time in the stored window; the
+    point-in-time mask allows entries only while it was a member (and from the day after that was
+    known). Bars include delisted securities to their last session. Market proxy: SPY.
+    """
+    from quantlab.data.universe import MembershipUniverse
+
+    s = settings or get_settings()
+    st = DataStore(s.store_dir)
+    bars = st.load("bars_daily", name=SP500_PIT)
+    actions = st.load("corporate_actions", name=SP500_PIT)
+    membership = st.load("index_membership", name=SP500_PIT)
+    ids = st.load("security_identifiers", name=SP500_PIT).frame
+    market = ids.loc[(ids["id_type"] == "vendor_id") & (ids["value"] == "SPY"), "security_id"].iloc[0]
+    members = sorted(set(membership.frame["symbol"]) & set(bars.frame["symbol"]))
+    universes = {SP500_PIT: members}
+    data = ResearchData.from_datasets(bars, actions, universes, market,
+                                      universe_flags=universe_flags_from_kinds(universes, {SP500_PIT: "stock_pit"}))
+    idx, cols = data.panel["close"].index, data.panel["close"].columns
+    data.universe_masks[SP500_PIT] = MembershipUniverse(SP500_PIT, membership.frame).mask(idx, cols)
+    data.dataset_hashes["index_membership"] = membership.content_hash
+    data.quality_issues = forced_validation_errors(st, [("bars_daily", bars), ("corporate_actions", actions)])
+    return data
+
+
+DATA_LOADERS = {SP500_PIT: sp500_pit_data}  # universe name -> loader; anything else: real_data()
 
 
 def forced_validation_errors(st: DataStore, datasets: list) -> list[dict]:

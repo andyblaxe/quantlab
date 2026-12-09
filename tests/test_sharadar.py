@@ -223,3 +223,29 @@ def test_action_agreement_tolerates_unadjustment_rounding_only():
     acts = lambda v: pd.DataFrame({"ex_date": pd.to_datetime(["2012-08-09"]), "action": ["dividend"], "value": [v]})  # noqa: E731
     assert check_price_agreement([("AAPL", bars, bars, acts(2.6499), acts(2.65))]).passed
     assert not check_price_agreement([("AAPL", bars, bars, acts(2.40), acts(2.65))]).passed
+
+
+def test_ticker_batches_respect_the_api_limits():
+    from quantlab.data.providers.sharadar import ticker_batches
+
+    tks = [f"T{i:04d}" for i in range(500)] + ["A", "B"] * 40
+    batches = ticker_batches(tks)
+    assert all(len(",".join(b)) <= 200 and len(b) <= 30 for b in batches)
+    assert [t for b in batches for t in b] == tks
+
+
+def test_http_errors_never_contain_the_api_key(monkeypatch):
+    import httpx
+
+    from quantlab.data.providers.sharadar import SharadarProvider
+
+    secret = "SECRETKEY1234567890"
+
+    def fake_get(url, params=None, **kw):
+        req = httpx.Request("GET", url, params=params)
+        return httpx.Response(400, request=req, text=f'{{"error":"bad","echo":"{params["api_key"]}"}}')
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    with pytest.raises(RuntimeError) as e:
+        SharadarProvider(api_key=secret, throttle=0).query("stocks", ticker="AAPL")
+    assert secret not in str(e.value) and "<redacted>" in str(e.value)
