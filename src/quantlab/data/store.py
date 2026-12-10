@@ -23,7 +23,13 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from quantlab.data.validation import ValidationReport, validate_actions, validate_bars, validate_generic
+from quantlab.data.validation import (
+    ValidationReport,
+    validate_actions,
+    validate_bars,
+    validate_generic,
+    validate_intraday_bars,
+)
 from quantlab.provenance import Dataset, Provenance
 
 
@@ -42,6 +48,8 @@ class DataStore:
     def _validate(self, table: str, ds: Dataset, actions: pd.DataFrame | None) -> ValidationReport:
         if table == "bars_daily":
             return validate_bars(ds.frame, actions=actions)
+        if table == "bars_intraday":
+            return validate_intraday_bars(ds.frame)
         if table == "corporate_actions":
             return validate_actions(ds.frame)
         return validate_generic(ds.frame, table)

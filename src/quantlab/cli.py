@@ -90,6 +90,53 @@ def data_fetch_earnings(symbols: str = typer.Option(..., help="comma list of sto
     typer.echo(f"earnings_events: {h} ({len(ds.frame)} rows, label={ds.label}, flags={sorted(ds.provenance.flags)})")
 
 
+@data_app.command("fetch-intraday")
+def data_fetch_intraday(provider: str = typer.Option("tiingo_iex", help="tiingo_iex | alpaca"),
+                        symbols: str = typer.Option(..., help="comma list, e.g. SPY,QQQ,AAPL"),
+                        start: str = typer.Option(..., help="first date (Tiingo IEX: from 2016-12-12)"),
+                        end: str = typer.Option(None, help="last date (default today)"),
+                        freq: str = "1min",
+                        all_sessions: bool = typer.Option(False, help="keep extended-hours bars too"),
+                        min_interval: float = typer.Option(75.0, help="seconds between Tiingo requests (free: 50/h)"),
+                        max_requests: int = typer.Option(45, help="Tiingo request budget for this run (free: 50/h, 1000/day)"),
+                        name: Optional[str] = typer.Option(None, help="version label in the store")) -> None:
+    """Download minute bars into the store (``bars_intraday``). Tiingo windows are cached under
+    data/raw/tiingo_iex, so a run stopped by the request budget or a rate limit resumes where it left off."""
+    import pandas as pd
+
+    from quantlab.data.providers.intraday_common import coverage_stats, freq_minutes
+    from quantlab.data.store import DataStore
+    end = end or str(pd.Timestamp.today().date())
+    syms = [s.strip().upper() for s in symbols.split(",") if s.strip()]
+    if provider == "tiingo_iex":
+        from quantlab.data.providers.tiingo_iex import TiingoIEXProvider
+        p = TiingoIEXProvider(min_interval=min_interval, max_requests=max_requests)
+    elif provider == "alpaca":
+        from quantlab.data.providers.alpaca import AlpacaProvider
+        p = AlpacaProvider()
+    else:
+        raise typer.BadParameter(f"unknown provider {provider!r}")
+    from quantlab.data.providers.tiingo_iex import RateLimited, RequestBudgetExhausted
+    try:
+        ds = p.get_intraday_bars(syms, start, end, freq, regular_only=not all_sessions)
+    except (RateLimited, RequestBudgetExhausted) as e:
+        typer.echo(f"stopped: {e}", err=True)
+        raise typer.Exit(2)
+    finally:
+        extra = (f", cache hits={p.cache_hits}, split windows={p.splits}, MB={p.bytes / 1e6:.1f}"
+                 if provider == "tiingo_iex" else "")
+        typer.echo(f"{provider}: HTTP requests={p.requests}{extra}")
+    for sym, c in coverage_stats(ds.frame, freq_minutes(freq)).items():
+        typer.echo(f"{sym:6s} {c['first_bar'][:10]}→{c['last_bar'][:10]} sessions={c['sessions']} "
+                   f"missing_sessions={c['missing_sessions']} bars={c['bars']} "
+                   f"bars/session median={c['bars_per_session_median']:.0f} min={c['bars_per_session_min']} "
+                   f"short sessions={c['sessions_with_missing_minutes']}")
+    for sym in sorted(set(syms) - set(ds.frame["symbol"])):
+        typer.echo(f"{sym:6s} no bars returned")
+    h = DataStore(get_settings().store_dir).save("bars_intraday", ds, name=name)
+    typer.echo(f"bars_intraday: {h} ({len(ds.frame):,} rows, label={ds.label}, flags={sorted(ds.provenance.flags)})")
+
+
 @data_app.command("sharadar-acceptance")
 def data_sharadar_acceptance(skip_tiingo: bool = typer.Option(False, help="skip check 4 (needs TIINGO_API_KEY)")) -> None:
     """Run the 5-point provider acceptance test against Sharadar (needs SHARADAR_API_KEY). Prints aggregates only."""

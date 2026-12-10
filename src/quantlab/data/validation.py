@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from quantlab.calendar import get_calendar
-from quantlab.data.schemas import ALL_SCHEMAS, BARS_DAILY, CORPORATE_ACTIONS, TableSchema
+from quantlab.data.schemas import ALL_SCHEMAS, BARS_DAILY, BARS_INTRADAY, CORPORATE_ACTIONS, TableSchema
 
 
 @dataclass(frozen=True)
@@ -165,6 +165,58 @@ def validate_bars(
     if zero_vol.any():
         rep.issues.append(Issue("WARNING", "zero_volume", "zero-volume bars (no fills will be simulated on them)",
                                 int(zero_vol.sum()), _examples(df, zero_vol, ["symbol", "session"])))
+    return rep
+
+
+def validate_intraday_bars(df: pd.DataFrame, calendar_name: str = "XNYS") -> ValidationReport:
+    """Schema, price sanity and look-ahead checks for ``bars_intraday``; coverage gaps as warnings."""
+    rep = ValidationReport("bars_intraday", len(df))
+    rep.issues += validate_schema(df, BARS_INTRADAY)
+    if rep.errors or not len(df):
+        return rep
+    cal = get_calendar(calendar_name)
+    px = df[["open", "high", "low", "close"]]
+    nonpos = (px <= 0).any(axis=1) | px.isna().any(axis=1)
+    if nonpos.any():
+        rep.issues.append(Issue("ERROR", "non_positive_or_missing_price", "OHLC <= 0 or NaN",
+                                int(nonpos.sum()), _examples(df, nonpos, ["symbol", "bar_start"])))
+    tol = 1e-9
+    bad_hl = (df["high"] + tol < df[["open", "close", "low"]].max(axis=1)) | (
+        df["low"] - tol > df[["open", "close", "high"]].min(axis=1))
+    if bad_hl.any():
+        rep.issues.append(Issue("ERROR", "ohlc_inconsistent", "high/low do not bracket open/close",
+                                int(bad_hl.sum()), _examples(df, bad_hl, ["symbol", "bar_start"])))
+    negvol = df["volume"] < 0
+    if negvol.any():
+        rep.issues.append(Issue("ERROR", "negative_volume", "volume < 0", int(negvol.sum()),
+                                _examples(df, negvol, ["symbol", "bar_start"])))
+    bad_end = df["bar_end"] <= df["bar_start"]
+    if bad_end.any():
+        rep.issues.append(Issue("ERROR", "bar_end_not_after_start", "bar_end <= bar_start", int(bad_end.sum()),
+                                _examples(df, bad_end, ["symbol", "bar_start"])))
+    early = df["available_at"] < df["bar_end"]
+    if early.any():
+        rep.issues.append(Issue("ERROR", "available_before_bar_end",
+                                "available_at precedes bar_end: would allow look-ahead", int(early.sum()),
+                                _examples(df, early, ["symbol", "bar_start", "available_at"])))
+    if "regular_session" in df and "session" in df:
+        reg = df[df["regular_session"]]
+        if len(reg):
+            gaps_total, gap_examples = 0, []
+            for sym, g in reg.groupby("symbol"):
+                present = pd.DatetimeIndex(g["session"].unique())
+                missing = cal.sessions(present.min(), present.max()).difference(present)
+                if len(missing):
+                    gaps_total += len(missing)
+                    gap_examples += [(sym, d.date()) for d in missing[:2]]
+            if gaps_total:
+                rep.issues.append(Issue("WARNING", "missing_sessions",
+                                        "trading sessions with no regular-session bars between a symbol's first "
+                                        "and last bar", gaps_total, tuple(gap_examples[:5])))
+    zero_vol = df["volume"] == 0
+    if zero_vol.any():
+        rep.issues.append(Issue("WARNING", "zero_volume", "zero-volume bars (no prints on this feed in that bar)",
+                                int(zero_vol.sum()), _examples(df, zero_vol, ["symbol", "bar_start"])))
     return rep
 
 
