@@ -10,11 +10,13 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from quantlab.config import Settings, get_settings
 from quantlab.data.providers.synthetic import SyntheticConfig, SyntheticMarket
 from quantlab.data.store import DataStore
+from quantlab.provenance import Dataset
 from quantlab.research.artifacts import ArtifactStore
 from quantlab.research.data import ResearchData, universe_flags_from_kinds
 from quantlab.research.pipeline import ResearchPipeline
@@ -99,7 +101,8 @@ def real_data(settings: Settings | None = None) -> ResearchData:
     return data
 
 
-SP500_PIT = "sp500_pit"  # dataset name in the store and universe name in hypotheses
+SP500_PIT = "sp500_pit"
+US_PIT = "us_pit"  # dataset name; universes us_large_pit / us_small_pit / us_all_pit
 
 
 def earnings_reaction_panel(events: pd.DataFrame, index: pd.DatetimeIndex, columns: pd.Index) -> pd.DataFrame:
@@ -153,7 +156,69 @@ def sp500_pit_data(settings: Settings | None = None) -> ResearchData:
     return data
 
 
-DATA_LOADERS = {SP500_PIT: sp500_pit_data}  # universe name -> loader; anything else: real_data()
+US_UNIVERSES = {"us_large_pit": ("US_LARGE_PIT",), "us_small_pit": ("US_SMALL_PIT",),
+                "us_all_pit": ("US_LARGE_PIT", "US_SMALL_PIT")}
+
+
+def us_pit_data(settings: Settings | None = None, start: str | None = None, end: str | None = None,
+                float32: bool = True) -> ResearchData:
+    """All-US point-in-time stock universes by size (Sharadar; monthly market-cap ranks, delisted
+    securities included). Universes: ``us_large_pit`` (ranks 1-1000), ``us_small_pit`` (1001-3000),
+    ``us_all_pit`` (both). Market proxy SPY; IWM is loaded as a small-cap benchmark.
+
+    ~8,000 securities: only the ``start``..``end`` window of bars is loaded (the panel is forward-
+    adjusted from each series' first close, so a window adds no look-ahead) and stored as float32.
+    ``panel["market_cap"]`` holds each member's last month-end cap from the session it was known.
+    """
+    from quantlab.data.universe import MembershipUniverse
+
+    s = settings or get_settings()
+    st = DataStore(s.store_dir)
+    bars = st.load("bars_daily", name=US_PIT)
+    actions = st.load("corporate_actions", name=US_PIT)
+    membership = st.load("index_membership", name=US_PIT)
+    caps = st.load("market_caps", name=US_PIT)
+    ids = st.load("security_identifiers", name=US_PIT).frame
+    stored = {"bars_daily": bars.content_hash, "corporate_actions": actions.content_hash,
+              "index_membership": membership.content_hash, "market_caps": caps.content_hash}
+    b = bars.frame
+    if start is not None:
+        b = b[b["session"] >= pd.Timestamp(start)]
+    if end is not None:
+        b = b[b["session"] <= pd.Timestamp(end)]
+    bars_w = Dataset("bars_daily", b.reset_index(drop=True), bars.provenance)
+    vid = ids[ids["id_type"] == "vendor_id"]
+    market = vid.loc[vid["value"] == "SPY", "security_id"].iloc[0]
+    m = membership.frame
+    members = {u: sorted(set(m.loc[m["index_id"].isin(k), "symbol"]) & set(b["symbol"]))
+               for u, k in US_UNIVERSES.items()}
+    data = ResearchData.from_datasets(bars_w, actions, members, market,
+                                      universe_flags=universe_flags_from_kinds(members, dict.fromkeys(members, "stock_pit")))
+    if float32:
+        for k, v in data.panel.items():
+            if k != "available_at" and v.dtypes.iloc[0] == "float64":
+                data.panel[k] = v.astype("float32")
+    idx, cols = data.panel["close"].index, data.panel["close"].columns
+    for u, k in US_UNIVERSES.items():
+        data.universe_masks[u] = MembershipUniverse(u, m[m["index_id"].isin(k)]).mask(idx, cols)
+    c = caps.frame
+    known = c["available_at"].dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
+    c = c.assign(eff=idx[np.minimum(idx.searchsorted(known, side="right"), len(idx) - 1)])
+    c = c[known < idx[-1]]
+    mc = c.pivot_table(index="eff", columns="symbol", values="market_cap").reindex(index=idx, columns=cols)
+    data.panel["market_cap"] = mc.ffill(limit=30).astype("float32" if float32 else "float64")
+    data.dataset_hashes.update(stored)  # the stored datasets (a window of them was loaded)
+    data.dataset_hashes["window"] = f"{start or 'all'}..{end or 'all'}"
+    data.benchmarks = {"IWM": vid.loc[vid["value"] == "IWM", "security_id"].iloc[0]}
+    data.quality_issues = forced_validation_errors(st, [("bars_daily", bars), ("corporate_actions", actions)])
+    return data
+
+
+# development evaluations load the US universe only through the end of validation (2018), so the
+# untouched test years are physically absent; the test stage must call us_pit_data(end=None)
+DEV_END_US = "2018-12-31"
+DATA_LOADERS = {SP500_PIT: sp500_pit_data,
+                **dict.fromkeys(US_UNIVERSES, lambda: us_pit_data(end=DEV_END_US))}  # universe name -> loader; anything else: real_data()
 
 
 def forced_validation_errors(st: DataStore, datasets: list) -> list[dict]:

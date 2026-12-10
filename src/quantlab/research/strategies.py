@@ -75,6 +75,9 @@ def quantile_signal(panel, params, symbols, cache) -> pd.DataFrame:
     if spec not in cache:
         cache[spec] = get_feature(spec).compute(panel)
     x = _restrict(cache[spec], symbols)
+    elig = cache.get("__eligible__")  # rank among the universe's members of that day only
+    if elig is not None:
+        x = x.where(elig.reindex(index=x.index, columns=x.columns).fillna(False))
     pct = x.rank(axis=1, pct=True)
     q = float(params.get("quantile", 0.2))
     side = params.get("side", "top")
@@ -232,6 +235,8 @@ def run_strategy(panel: dict[str, pd.DataFrame], name: str, params: dict[str, An
     if kind == "measurement":
         raise ValueError("measurement hypotheses are evaluated by quantlab.research.measurements, not run_strategy")
     if kind == "event":
+        if elig is not None:
+            cache["__eligible__"] = elig
         sig = SIGNAL_TEMPLATES[name](panel, params, symbols, cache)
         if elig is not None:
             sig = sig.where(elig.reindex(index=sig.index, columns=sig.columns).fillna(False), 0.0)

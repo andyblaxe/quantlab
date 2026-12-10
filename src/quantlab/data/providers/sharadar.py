@@ -399,6 +399,7 @@ def parse_corporate_actions(actions: pd.DataFrame, ids: dict[str, str]) -> pd.Da
     """Splits and cash dividends (as paid) keyed by security_id; available at the ex-date open."""
     a = _clean_actions(actions)
     a = a[a["ticker"].isin(ids) & a["action"].isin(["split", "dividend"]) & a["value"].notna()]
+    a = a[~((a["action"] == "dividend") & (pd.to_numeric(a["value"], errors="coerce") <= 0))]  # $0 = no payment
     splits = a[a["action"] == "split"]
     out = []
     for tk, g in a.groupby("ticker"):
@@ -552,6 +553,69 @@ class SharadarProvider(DataProvider):
                 df = pd.read_csv(f, dtype={"ticker": str, "contraticker": str}, low_memory=False)
         self._frames[f"bulk:{table}"] = df
         return df
+
+    def bulk_path(self, table: str, years: str = "full") -> Path:
+        """Today's bulk zip for ``table`` (downloaded once per day into the git-ignored cache)."""
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        path = self.cache_dir / f"{table}_{years}_{pd.Timestamp.now(tz=NY):%Y%m%d}.zip"
+        if not path.exists():
+            tmp = path.with_suffix(".part")
+            tmp.write_bytes(self._request(table, {"years": years}).content)
+            tmp.rename(path)
+        return path
+
+    def read_bulk(self, table: str, columns: list[str], tickers: set[str] | None = None,
+                  since: str | None = None) -> pd.DataFrame:
+        """Selected columns of a large bulk table (pyarrow; filtered by ticker and date)."""
+        import pyarrow.csv as pc
+
+        with zipfile.ZipFile(self.bulk_path(table)) as z, z.open(z.namelist()[0]) as f:
+            df = pc.read_csv(f, convert_options=pc.ConvertOptions(include_columns=columns)).to_pandas()
+        if "date" in df:
+            df["date"] = pd.to_datetime(df["date"])
+            if since is not None:
+                df = df[df["date"] >= pd.Timestamp(since)]
+        if tickers is not None:
+            df = df[df["ticker"].isin(tickers)]
+        return df.reset_index(drop=True)
+
+    def get_us_size_universe(self, since: str = "2001-09-01", **kw) -> tuple[Dataset, Dataset]:
+        """All US-listed domestic common stocks ranked monthly by market cap (see ``us_universe``).
+        Returns (index_membership with US_LARGE_PIT / US_SMALL_PIT, month-end market_caps)."""
+        from quantlab.data.us_universe import monthly_size_membership
+
+        tk = self.tickers()
+        common = tk[(tk["table"] == "stocks") & tk["category"].str.startswith("Domestic Common Stock", na=False)
+                    & (tk["exchange"] != "OTC")]
+        ids = self.ids()
+        keep = set(common["ticker"]) & set(ids)
+        sep = self.read_bulk("SEP", ["ticker", "date", "closeunadj", "volume"], keep, since)
+        day = self.read_bulk("DAILY", ["ticker", "date", "marketcap"], keep, since)
+        px = sep.pivot_table(index="date", columns="ticker", values="closeunadj").astype("float32")
+        dv = sep.assign(dv=sep["closeunadj"] * sep["volume"]).pivot_table(index="date", columns="ticker", values="dv")
+        cap = day.pivot_table(index="date", columns="ticker", values="marketcap") * 1e6  # Sharadar: US$ millions
+        cal = get_calendar()
+        px = px[[cal.is_session(d) for d in px.index]]
+        dv, cap = dv.reindex_like(px).astype("float32"), cap.reindex_like(px).astype("float32")
+        member, snap = monthly_size_membership(px, dv, cap, source=SOURCE,
+                                               delay_minutes=get_settings().bar_publication_delay_min, **kw)
+        member["symbol"] = member["symbol"].map(ids)
+        snap["symbol"] = snap["symbol"].map(ids)
+        prov = Provenance(DataLabel.REAL, SOURCE)
+        return Dataset("index_membership", member, prov), Dataset("market_caps", snap, prov)
+
+    def get_daily_bars_bulk(self, symbols: list[str], since: str) -> Dataset:
+        """Daily bars from the bulk stock-price file (for thousands of securities; funds via the API)."""
+        tks = set(self._to_dataset_tickers(symbols))
+        table_of = dict(zip(self.tickers()["ticker"], self.tickers()["table"]))
+        stocks = {t for t in tks if table_of.get(t) == "stocks"}
+        sep = self.read_bulk("SEP", ["ticker", "date", "open", "high", "low", "close", "volume", "closeunadj"],
+                             stocks, since)
+        frames = [sep]
+        for batch in ticker_batches(sorted(tks - stocks)):
+            frames.append(self.query("funds", ticker=",".join(batch), **{"from": since}))
+        bars = parse_bars(pd.concat(frames, ignore_index=True), self.ids(), get_settings().bar_publication_delay_min)
+        return Dataset("bars_daily", bars, Provenance(DataLabel.REAL, SOURCE))
 
     def _table(self, table: str) -> pd.DataFrame:
         """Whole small table: bulk with a real key; the free test key cannot bulk, so page a sample."""

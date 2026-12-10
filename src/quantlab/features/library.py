@@ -271,3 +271,33 @@ def _earn_z(vol_n):
         ev = p["earnings_reaction"].reindex_like(ab).fillna(0.0) > 0
         return (ab / sd).where(ev)
     return f
+
+
+# ---------------------------------------------------------------------------------------------
+# Size and lottery features
+# ---------------------------------------------------------------------------------------------
+@feature_family("log_mcap", defaults={}, lookback=lambda q: 0, category="size", inputs=("market_cap",),
+                description="Log market capitalisation (US$): the last month-end value known at the session "
+                            "(panel['market_cap'], added by the us_pit loader).")
+def _log_mcap():
+    def f(p):
+        if "market_cap" not in p:
+            raise KeyError("log_mcap needs panel['market_cap'] (load the us_pit dataset)")
+        return np.log(p["market_cap"].where(p["market_cap"] > 0))
+    return f
+
+
+@feature_family("max_ret", defaults={"n": 21}, lookback=lambda q: q["n"], category="lottery",
+                description="Largest single-day total return over the last n sessions (the 'MAX' lottery effect).")
+def _max_ret(n):
+    def f(p):
+        return p["ret"].rolling(n, min_periods=n).max()
+    return f
+
+
+@feature_family("ret_skew", defaults={"n": 63}, lookback=lambda q: q["n"], category="lottery",
+                description="Skewness of daily total returns over the last n sessions.")
+def _ret_skew(n):
+    def f(p):
+        return p["ret"].rolling(n, min_periods=n).skew()
+    return f

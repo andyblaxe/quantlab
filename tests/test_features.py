@@ -25,6 +25,8 @@ def test_every_feature_passes_truncation_test(family, small_panel):
         idx, cols = small_panel["close"].index, small_panel["close"].columns
         ev = (np.random.default_rng(0).random((len(idx), len(cols))) < 0.02).astype(float)
         panel = {**small_panel, "earnings_reaction": pd.DataFrame(ev, index=idx, columns=cols)}
+    if family == "log_mcap":  # needs a market-cap panel
+        panel = {**small_panel, "market_cap": small_panel["close"] * 1e6}
     assert check_no_lookahead(f, panel, n_checks=6) == []
 
 

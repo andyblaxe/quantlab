@@ -9,3 +9,4 @@ htmlcov/
 /data/
 !/data/.gitkeep
 .env
+reports/exploration/

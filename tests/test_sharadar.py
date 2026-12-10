@@ -249,3 +249,11 @@ def test_http_errors_never_contain_the_api_key(monkeypatch):
     with pytest.raises(RuntimeError) as e:
         SharadarProvider(api_key=secret, throttle=0).query("stocks", ticker="AAPL")
     assert secret not in str(e.value) and "<redacted>" in str(e.value)
+
+
+def test_zero_dividends_are_dropped():
+    a = pd.concat([_actions(), pd.DataFrame([("2016-03-23", "dividend", "BKNG", "BOOKING HOLDINGS INC", 0.0,
+                                              "N/A", "N/A")], columns=_actions().columns)])
+    acts = parse_corporate_actions(a, ticker_map(_tickers()))
+    assert ALL_SCHEMAS["corporate_actions"].validate(acts) == []
+    assert pd.Timestamp("2016-03-23") not in set(acts["ex_date"])

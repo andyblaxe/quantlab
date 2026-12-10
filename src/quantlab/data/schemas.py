@@ -233,6 +233,19 @@ FUNDAMENTALS = TableSchema(
     key=("symbol", "fiscal_period", "metric", "available_at"),
 )
 
+MARKET_CAPS = TableSchema(
+    name="market_caps",
+    columns={
+        "symbol": "str",
+        "session": "date",
+        "market_cap": "float",  # US dollars
+        "available_at": "ts",
+        "source": "str",
+    },
+    key=("symbol", "session"),
+    description="Market capitalisation snapshots (e.g. month-end values used to rank a size universe).",
+)
+
 # --- security master (see data/security_master.py) ----------------------------------------------
 # Identity is the permanent `security_id` (vendor permanent id, namespaced: "TIINGO:US000000000038",
 # "NORGATE:<assetid>", "CRSP:<permno>"). Tickers, names, exchanges and CIKs are dated attributes.
@@ -289,7 +302,7 @@ ALL_SCHEMAS: dict[str, TableSchema] = {
     s.name: s
     for s in [
         BARS_DAILY, BARS_INTRADAY, CORPORATE_ACTIONS, EARNINGS_EVENTS, EARNINGS_ESTIMATES,
-        OPTION_QUOTES_EOD, MACRO_SERIES, INDEX_MEMBERSHIP, CLASSIFICATIONS, SHORT_INTEREST, FUNDAMENTALS,
+        OPTION_QUOTES_EOD, MACRO_SERIES, INDEX_MEMBERSHIP, CLASSIFICATIONS, SHORT_INTEREST, FUNDAMENTALS, MARKET_CAPS,
         SECURITIES, SECURITY_IDENTIFIERS, SECURITY_EVENTS,
     ]
 }

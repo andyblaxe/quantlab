@@ -143,6 +143,40 @@ def data_fetch_sp500_pit(start: str = typer.Option("2002-01-01", help="bars from
         typer.echo(f"{name}: {st.save(name, ds, name=SP500_PIT)} ({len(ds.frame):,} rows)")
 
 
+@data_app.command("fetch-us-pit")
+def data_fetch_us_pit(since: str = typer.Option("2001-09-01", help="bars and ranks from (warm-up before 2003)")) -> None:
+    """Survivorship-free US stock universe by size from Sharadar bulk files: every domestic common stock
+    ranked monthly by market cap (US_LARGE_PIT = top 1000, US_SMALL_PIT = 1001-3000, price >= $3,
+    ADV >= $1M, cap >= $50M), its bars and actions, plus SPY and IWM. Stored under 'us_pit'."""
+    import pandas as pd
+
+    from quantlab.data.providers.sharadar import SharadarProvider, parse_corporate_actions
+    from quantlab.data.store import DataStore
+    from quantlab.provenance import Dataset
+    from quantlab.research.session import US_PIT
+    sh = SharadarProvider()
+    st = DataStore(get_settings().store_dir)
+    mem, caps = sh.get_us_size_universe(since)
+    m = mem.frame
+    ids = sh.ids()
+    bench = [ids["SPY"], ids["IWM"]]
+    syms = sorted(set(m["symbol"])) + bench
+    for k, g in m.groupby("index_id"):
+        typer.echo(f"{k}: {g['symbol'].nunique()} securities ever, {len(g)} intervals")
+    bars = sh.get_daily_bars_bulk(syms, since)
+    acts = parse_corporate_actions(sh._table("actions"), {t: i for t, i in ids.items() if i in set(syms)})
+    acts = acts[acts["ex_date"] >= pd.Timestamp(since)].reset_index(drop=True)
+    actions = Dataset("corporate_actions", acts, mem.provenance)
+    typer.echo(f"bars: {len(bars.frame):,} rows for {bars.frame['symbol'].nunique()} securities; "
+               f"actions: {len(acts):,}")
+    typer.echo(f"index_membership: {st.save('index_membership', mem, name=US_PIT)}")
+    typer.echo(f"market_caps: {st.save('market_caps', caps, name=US_PIT)} ({len(caps.frame):,} month-end values)")
+    typer.echo(f"corporate_actions: {st.save('corporate_actions', actions, name=US_PIT)}")
+    typer.echo(f"bars_daily: {st.save('bars_daily', bars, name=US_PIT, actions=acts)}")
+    for name, ds in sh.get_security_master().items():
+        typer.echo(f"{name}: {st.save(name, ds, name=US_PIT)} ({len(ds.frame):,} rows)")
+
+
 @data_app.command("fetch-earnings-pit")
 def data_fetch_earnings_pit(start: str = "2004-08-23", end: str = typer.Option(None)) -> None:
     """Earnings announcement timestamps (EDGAR 8-K Item 2.02) for every sp500_pit security, by the CIK in
@@ -245,11 +279,48 @@ def evaluate(hypothesis_id: Optional[str] = typer.Argument(None), all_registered
         raise typer.BadParameter("give a hypothesis id or --all-registered")
     pipes: dict = {}
     for hid in ids:
-        key = None if demo else _universe_of(ws, hid)
-        if key not in pipes:  # one dataset load per universe's dataset
-            pipes[key] = _pipeline(demo, key)[1]
+        from quantlab.research.session import DATA_LOADERS
+        uni = None if demo else _universe_of(ws, hid)
+        key = id(DATA_LOADERS.get(uni)) if uni in DATA_LOADERS else uni
+        if key not in pipes:  # one dataset load per dataset (the us_* universes share one)
+            pipes[key] = _pipeline(demo, uni)[1]
         out = pipes[key].evaluate(hid)
         typer.echo(f"{hid} → {out['signal_status']}: {out['conclusion']}\n    next: {out['next_step']}")
+
+
+@research_app.command("explore")
+def research_explore(universe: str = typer.Option("us_small_pit"), horizons: str = "1,5,21,63",
+                     features: str = typer.Option("default", help="comma-separated specs or 'default'"),
+                     ml: bool = typer.Option(True, help="also run the walk-forward gradient-boosting scan"),
+                     label: str = "scan") -> None:
+    """Explore the TRAIN years only (data after train_end is never loaded): scan signals x horizons x
+    slices, journal every trial, write a report under reports/exploration/. Findings become hypotheses
+    only via ExplorationSandbox.candidate and must then pass on validation data."""
+    from pathlib import Path
+
+    from quantlab.research.explore import DEFAULT_FEATURES, ExplorationSandbox
+    from quantlab.research.session import US_UNIVERSES, load_split_plan, us_pit_data
+    ws = _ws(False)
+    plan = load_split_plan()
+    if universe not in US_UNIVERSES:
+        raise typer.BadParameter(f"exploration is set up for {sorted(US_UNIVERSES)}")
+    data = us_pit_data(end=plan.train_end)
+    sb = ExplorationSandbox(data, plan, universe, registry=ws.registry, label=label)
+    feats = DEFAULT_FEATURES if features == "default" else [f.strip() for f in features.split(",")]
+    hs = tuple(int(h) for h in horizons.split(","))
+    out_dir = Path("reports/exploration") / f"{universe}_{label}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    res = sb.scan(feats, hs)
+    res.to_csv(out_dir / "scan.csv", index=False)
+    typer.echo(f"scan: {len(res)} trials; total exploration trials on {universe}: {sb.total_trials()}")
+    top = res[res["slice"] == "all"].assign(abs_t=lambda d: d["ic_t"].abs()).nlargest(15, "abs_t")
+    typer.echo(top[["feature", "horizon", "mean_ic", "ic_t", "years_same_sign", "top_minus_all",
+                    "bottom_minus_all"]].round(4).to_string(index=False))
+    if ml:
+        mlr = sb.ml_walk_forward([f for f in feats if f != "price"], h=21)
+        mlr.to_csv(out_dir / "ml_walk_forward.csv", index=False)
+        typer.echo(mlr.round(4).to_string(index=False))
+    typer.echo(f"report: {out_dir}")
 
 
 @research_app.command("test")

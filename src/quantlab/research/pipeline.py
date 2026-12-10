@@ -407,6 +407,23 @@ class ResearchPipeline:
             CriterionResult("parameter_sensitivity", None if pos_frac is None else bool(pos_frac >= crit.min_param_neighbor_positive_frac),
                             pos_frac, crit.min_param_neighbor_positive_frac, "neighbouring parameter sets also work"),
         ]
+        if spec.generated_by.startswith("exploration"):
+            # Found by searching the train years: train statistics are selection, not evidence. Added
+            # requirements (never a replacement): significance on validation data alone, and walk-forward
+            # folds whose out-of-sample window starts after the discovery window.
+            t_end = self.bounds["train"][1]
+            post = [f for f in wf.get("folds", []) if pd.Timestamp(f["test_start"]) > t_end]
+            post_pos = float(np.mean([f["oos_total_net_return"] > 0 for f in post])) if post else None
+            val_results += [
+                CriterionResult("validation_p_value_post_discovery",
+                                (val["p_primary"] < crit.screen_p_value) if np.isfinite(val["p_primary"]) else None,
+                                val["p_primary"], crit.screen_p_value,
+                                "significant on validation data that played no part in the discovery"),
+                CriterionResult("walk_forward_post_discovery",
+                                None if post_pos is None else bool(post_pos >= crit.walk_forward_min_positive_fold_frac),
+                                post_pos, crit.walk_forward_min_positive_fold_frac,
+                                f"out-of-sample folds after the discovery window ({len(post)})"),
+            ]
         validation = decide("validation", val_results) if screening.outcome == "PASS" else None
 
         # ---- descriptive evidence ----
