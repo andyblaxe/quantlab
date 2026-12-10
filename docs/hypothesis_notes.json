@@ -1,0 +1,107 @@
+{
+  "_about": "Plain-English research narrative for the status dashboard (quantlab dashboard). Numbers shown next to these notes are read live from the registry; these texts explain them. Edit freely; keys are hypothesis ids or ranges 'H-a..H-b'.",
+  "programs": [
+    {
+      "name": "Program 1: classic ETF rules",
+      "ids": "H-000001..H-000010",
+      "data": "Tiingo daily bars for 20 ETFs + Cboe VIX, train to 2012, validation 2013-2018",
+      "summary": "Textbook trading rules (trend following, moving averages, reversal, calendar effects) on index and sector ETFs. None showed an edge after costs. The one 'supported' result (H-000007) is a measurement, not a trading strategy."
+    },
+    {
+      "name": "Program 2: Kotegawa dip-buying and earnings drift",
+      "ids": "H-000011..H-000025",
+      "data": "Sharadar point-in-time S&P 500 (delisted members included), train 2003-2012",
+      "summary": "Two ideas you asked to test: buying stocks far below their 25-day average (Kotegawa) and buying after strong earnings reactions (PEAD). Both make money on average, but not more than buying the same stocks at random times, or only in crash clusters the portfolio could not actually collect."
+    },
+    {
+      "name": "Program 3: data exploration and House trades",
+      "ids": "H-000026..H-000031",
+      "data": "Sharadar point-in-time small caps (us_small_pit) and large caps (us_large_pit); House disclosures 2014-2018",
+      "summary": "The three strongest patterns from a broad scan of 767 signal variants, plus three versions of 'buy what House members disclosed buying'. All rejected; one (the ML model, H-000028) showed real stock-picking skill buried under market noise."
+    },
+    {
+      "name": "Program 4: market-hedged ML model",
+      "ids": "H-000032..H-000032",
+      "data": "Same as H-000028, plus a short position in IWM",
+      "summary": "A follow-up to the one lead: keep the ML model's picks but cancel out the small-cap market's swings, so only the picking skill is measured. Result: rejected. The skill survives hedging, but the profit left after costs is too small."
+    }
+  ],
+  "notes": {
+    "H-000001": {
+      "why": "Trend following across asset-class ETFs was not consistently profitable enough in 2003-2012 to tell apart from luck (train p-value above the 0.05 bar). With only 20 ETFs, many of which move together, there are few independent bets to learn from."
+    },
+    "H-000002": {
+      "why": "Holding SPY only while it is above its 200-day average was not reliably better than chance over the train period (p-value too high). Rules like this typically save part of a crash but give much of it back through false exits and late re-entries."
+    },
+    "H-000003": {
+      "why": "Same problem as H-000002, with even fewer signals: a 50/200 crossover fires only a few times a decade, so there is too little evidence to separate it from chance."
+    },
+    "H-000004": {
+      "why": "The only program-1 rule that passed the first check: buying short dips in ETFs that are in an uptrend. It then failed out-of-sample (walk-forward folds) and did not survive the correction for testing many hypotheses at once (Benjamini-Yekutieli). The early result was most likely one of the lucky draws you expect when testing many rules."
+    },
+    "H-000005": {
+      "why": "Bollinger bands added nothing beyond a simple z-score of recent returns, and lost money after costs."
+    },
+    "H-000006": {
+      "why": "SPY really does earn most of its return overnight, but capturing it means trading twice every day; the spread and slippage are bigger than the overnight drift, so the net average was negative."
+    },
+    "H-000007": {
+      "why": "SUPPORTED as a measurement: implied volatility (VIX) has on average been higher than the volatility that followed. This does not make option selling a proven strategy: it needs real option bid/ask prices, which we do not have, and the premium pays for rare crash losses."
+    },
+    "H-000008": {
+      "why": "INCONCLUSIVE: VIX3M data starts around 2009, which leaves only about 20 independent inversions to study. Too few to decide either way."
+    },
+    "H-000009": {
+      "why": "Buying the best recent sector ETFs and rotating lost money on average after costs, and was not significant."
+    },
+    "H-000010": {
+      "why": "SPY's turn-of-the-month effect was positive on average but small and noisy; not significant over the train period. A widely published effect that has faded."
+    },
+    "H-000011..H-000019": {
+      "why": "Kotegawa-style dip buying (stocks 15-25% below their 25-day average). The raw signal is real: such stocks bounce on average (+0.3% to +4% per trade, better than random entries). But almost all the profit came in late 2008 and March 2009, when dozens of stocks qualified at once. A portfolio with five slots filled up with the first, worst falling knives and missed the later rebounds; the trades actually taken averaged about -0.7%. Daily returns were too noisy to pass (HAC p 0.13-0.96)."
+    },
+    "H-000020..H-000025": {
+      "why": "Post-earnings drift: buy after an unusually strong earnings-day reaction and hold 1-3 months. The trades made money (+0.3% to +2.1%), but no more than buying the same stocks at random times over the same periods. The gain was just the market going up. This matches research showing the effect has largely disappeared in large caps since the 2000s (random-entry p 0.64-0.99)."
+    },
+    "H-000026": {
+      "why": "Small caps with unusually high trading volume do rise afterwards (+0.74% a month before costs), but small-cap spreads take most of it, and the remainder was no better than random small caps. Real effect, too small to trade at retail costs."
+    },
+    "H-000027": {
+      "why": "Buying last week's biggest small-cap losers beats random picks before costs (about +0.1% a week), but trading every week at small-cap spreads costs more than that: -0.23% a week after costs in both periods. A real effect that pays market makers, not us."
+    },
+    "H-000028": {
+      "why": "A machine-learning model combining 37 price and volume signals, retrained every January on past data only. Its picks beat random small caps in both periods (+0.55% then +0.30% a month before costs), so it has genuine selection skill. It failed because that skill rode on top of the whole small-cap market: 34% volatility and a -73% drawdown in 2007-08 made the daily returns too noisy to pass (HAC p 0.13). It also leans on a few huge winners: without the top 5% of holdings the average holding loses 1.1%."
+    },
+    "H-000029": {
+      "why": "Stocks that House members disclosed buying in the past month did no better than random large caps over the same weeks, in 2014-2016 or 2017-2018. By the time a trade is public (up to 45 days later) any information is gone, and most disclosed buys are routine purchases of mega-caps."
+    },
+    "H-000030": {
+      "why": "Restricting to larger purchases ($15,001+) did not help; if anything it was worse. Size of the disclosed position carried no information."
+    },
+    "H-000031": {
+      "why": "Stocks bought in two or more disclosures within three months were no better than random either. Clusters mostly reflect popular mega-caps that many members hold, not shared inside knowledge."
+    },
+    "H-000032": {
+      "why": "The hedge did what it was meant to: volatility fell from 34% to 12% a year and the worst drawdown from -73% to -36%. The picks still beat equally hedged random small caps in both periods (+0.55% then +0.39% a month before costs, p 0.001). But removing the market also removed most of the return: what is left is +0.25% a month after costs in 2002-2012 and +0.15% in 2013-2018, about 3% and 1% a year. That is too small relative to its remaining swings to be distinguishable from luck (HAC p 0.23). At double the costs it loses money, and without the top 5% of holdings the average holding loses 1.6%. Conclusion: the model has real but small selection skill in small caps, and small-cap trading costs consume most of it."
+    }
+  },
+  "lineage": [
+    {
+      "from": "H-000028",
+      "to": "H-000032",
+      "title": "Why the market-hedged ML model was chosen next",
+      "why": [
+        "H-000028 was the only hypothesis in three programs whose picks beat random stocks in both periods. That is evidence of real stock-selection skill, not just market drift (random-entry p 0.00 in train, 0.01 in validation).",
+        "It failed on noise, not on skill: the strategy's monthly result was mostly the small-cap market's move, which swamped the model's +0.3-0.55% monthly edge and pushed the HAC p-value to 0.13.",
+        "Shorting IWM (the small-cap index fund) for the same dollar amount cancels the market's move. What is left is exactly the part we believe in: picks minus the market. If the skill is real, removing the market's noise should make it statistically visible.",
+        "Of the possible fixes it is the most direct and needs no new tuning: same model, same picks, same seed. The others (large caps only, trimming the lottery-like winners) change what is being picked."
+      ],
+      "caveats": [
+        "It was designed after seeing H-000028's 2013-2018 results, so passing on 2002-2018 is weaker evidence than usual. Only the one-time 2019+ test can confirm it.",
+        "Hedging gives up the small-caps' average rise; the return left is the thin edge minus costs, which could end up near zero.",
+        "It does nothing about the dependence on a few huge winners."
+      ],
+      "outcome": "Rejected at screening (HAC p 0.23): the skill is real but after hedging and costs only about 1-3% a year remains."
+    }
+  ]
+}

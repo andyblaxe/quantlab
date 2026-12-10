@@ -19,7 +19,7 @@ entries, and catalog versions. Failed and inconclusive results are recorded exac
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any
+from typing import Callable, Any
 
 import numpy as np
 import pandas as pd
@@ -76,6 +76,16 @@ class ResearchPipeline:
         # development-only data (loaded through validation_end) has no test partition; the untouched
         # test needs data that contains it
         self.bounds = plan.boundaries(self.all_sessions, require_test=False)
+        # optional progress reporter (stage, fraction 0-1), e.g. for the status dashboard; never
+        # affects results
+        self.progress: Callable[[str, float], None] | None = None
+
+    def _report(self, stage: str, frac: float) -> None:
+        if self.progress is not None:
+            try:
+                self.progress(stage, frac)
+            except Exception:  # noqa: BLE001 - reporting must never break an evaluation
+                pass
 
     # ------------------------------------------------------------------------------------------
     # helpers
@@ -345,6 +355,7 @@ class ResearchPipeline:
                                n_perm=self.n_perm, mc_paths=self.mc_paths, wf_min_train=self.wf_min_train,
                                wf_test=self.wf_test)
         assert sub.bounds.get("test") == self.bounds.get("test")  # the untouched partition never moves
+        sub.progress = self.progress
         return sub
 
     def evaluate(self, hid: str, reason: str = "") -> dict:
@@ -360,8 +371,10 @@ class ResearchPipeline:
         dev = self.vault.development_view(self.data.panel)
         if spec.universe not in self.data.universes:
             raise PipelineError(f"universe {spec.universe!r} not available in this dataset")
+        self._report("backtesting the strategy", 0.02)
         fwd = self._fwd(dev, spec)
         run = self._run(dev, spec)
+        self._report("scoring train and validation", 0.35)
         bh = self._benchmark_daily(dev, spec) if spec.primary_metric == "excess_vs_buy_and_hold" else None
         train = self._partition(run, "train", dev, spec, fwd, bh)
         val = self._partition(run, "validation", dev, spec, fwd, bh)
@@ -382,7 +395,9 @@ class ResearchPipeline:
         screening = decide("screening", screen_results)
 
         # ---- full evidence for validation ----
+        self._report("walk-forward folds", 0.4)
         wf = self._walk_forward(dev, spec, run)
+        self._report("cost stress and parameter neighbours", 0.65)
         family = self._family_pvalues(spec.family, hid, train["p_primary"])
         tr_daily = _window(run.daily_net, *self.bounds["train"])
         sr = tr_daily.mean() / tr_daily.std() if tr_daily.std() > 0 else np.nan
@@ -473,6 +488,7 @@ class ResearchPipeline:
             ]
         validation = decide("validation", val_results) if screening.outcome == "PASS" else None
 
+        self._report("descriptive evidence and Monte Carlo", 0.92)
         # ---- descriptive evidence ----
         labels = regime_labels(dev, self.data.market_symbol,
                                vix=self.data.vix.loc[: self.plan.development_end] if self.data.vix is not None else None)
@@ -490,6 +506,7 @@ class ResearchPipeline:
             position_fraction=1.0 / self.max_concurrent, fixed_cost_per_trade=2 * cm.commission_min,
             min_position_value=min_pos, seed=self.seed))
 
+        self._report("recording the result", 0.98)
         # ---- record ----
         results = {
             "hypothesis_id": hid, "spec_hash": spec.spec_hash(), "stage": "development",

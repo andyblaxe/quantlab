@@ -10,3 +10,4 @@ htmlcov/
 !/data/.gitkeep
 .env
 reports/exploration/
+reports/status/

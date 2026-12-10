@@ -69,6 +69,7 @@ Per-holding returns below are % per holding period. The excess-vs-random figure 
 | H-000029 | us_large_pit with a House purchase disclosed in last 21 sessions, 5d | +0.14%, 0.40, 0.24 / 0.48 | −0.03%, 0.37, 0.30 / 0.98 | REJECTED (screen: p) |
 | H-000030 | same, purchases ≥ $15,001 | +0.01%, 0.15, 0.40 / 0.95 | −0.04%, −0.15, 0.58 / 0.83 | REJECTED (screen: p) |
 | H-000031 | ≥ 2 House purchase disclosures in 63 sessions, 5d | +0.06%, 0.35, 0.27 / 0.98 | −0.07%, 0.57, 0.22 / 1.00 | REJECTED (screen: p) |
+| H-000032 | H-000028 short IWM 1:1 (post-hoc) | +0.25%, 0.30, 0.23 / 0.00 | +0.15%, 0.22, 0.29 / 0.00 | REJECTED (screen: HAC p 0.23) |
 
 House hypotheses use their own split (owner decision 2026-12-10; `split_override`): train 2014–2016,
 validation 2017–2018; the untouched partition is unchanged.
@@ -89,12 +90,19 @@ Reading:
   Its 2013–2018 results have now been seen. Any variant (market-hedged, large caps, trimmed tails)
   is therefore informed by validation, and only the one-time 2019+ test can confirm it.
 
-**H-000032 (registered 2026-12-10, not yet evaluated; owner request):** H-000028 with the same model
-and picks, short IWM equal to the long notional at every rebalance (`params.hedge`, generic for the
-holding templates). Each holding is scored as name minus IWM over the same window, after spread,
-slippage and borrow; the random-holdings null is hedged the same way. Default acceptance criteria,
-nothing loosened. Post-hoc of H-000028 (flagged in `generated_by` and the rationale): passing
-screening and validation only earns the 2019+ test, which is the real verdict.
+**H-000032 (owner request, evaluated 2026-12-10): REJECTED at screening (HAC p 0.23).** H-000028's
+model and picks, short IWM equal to the long notional at every rebalance (`params.hedge`, generic for
+the holding templates; per-holding returns and the random-holdings null are both net of the hedge).
+Post-hoc of H-000028 (flagged in `generated_by`). Train / validation: net +0.25% / +0.15% per month,
+Sharpe 0.30 / 0.22, volatility 12% / 6%, max drawdown −36% / −13%; still beats hedged random holdings
+(+0.55% / +0.39% gross, p 0.001). Cost ×2 −0.24%, trimmed mean −1.6%, walk-forward 0.64, DSR 0.10.
+Reading: the selection skill is real but small; hedging removes the noise and most of the return, and
+small-cap costs take most of what is left. Closes this line in small caps.
+
+**Status page:** `quantlab status-page --serve` → http://127.0.0.1:8766 (also `/status` in the main
+dashboard). Shows running work with progress (activity log `data/status/activity.json`, written by
+`quantlab activity …` and by `research evaluate`), the intraday backfill, the research funnel, and
+every hypothesis with a plain-English reason (`docs/hypothesis_notes.json`, keep it updated).
 
 ## 2. What is built
 

@@ -119,6 +119,11 @@ def create_app(demo: bool = False, workspace: Workspace | None = None) -> FastAP
         return FileResponse(plotly_js, media_type="application/javascript")
 
     # ---------------------------------------------------------------------------------------
+    @app.get("/status", response_class=HTMLResponse)
+    def status_page():
+        from quantlab.statuspage import collect, render
+        return render(collect())
+
     @app.get("/", response_class=HTMLResponse)
     def overview():
         doc = build_research_report(fb, "plain")

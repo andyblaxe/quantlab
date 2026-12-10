@@ -374,7 +374,16 @@ def evaluate(hypothesis_id: Optional[str] = typer.Argument(None), all_registered
         key = id(DATA_LOADERS.get(uni)) if uni in DATA_LOADERS else uni
         if key not in pipes:  # one dataset load per dataset (the us_* universes share one)
             pipes[key] = _pipeline(demo, uni)[1]
-        out = pipes[key].evaluate(hid)
+        from quantlab import status
+        akey = f"eval:{hid}"
+        status.start(akey, f"Evaluating {hid} on development data", kind="job")
+        pipes[key].progress = lambda stage, frac, k=akey: status.update(k, progress=frac, note=stage)
+        try:
+            out = pipes[key].evaluate(hid)
+        except Exception as e:
+            status.finish(akey, ok=False, note=repr(e)[:200])
+            raise
+        status.finish(akey, note=f"{out['signal_status']}: {out['conclusion']}")
         typer.echo(f"{hid} → {out['signal_status']}: {out['conclusion']}\n    next: {out['next_step']}")
 
 
@@ -508,3 +517,40 @@ def calibrate(n_null: int = 10, n_power: int = 3, demo_dir: bool = True) -> None
 
 if __name__ == "__main__":  # pragma: no cover
     app()
+
+
+@app.command("status-page")
+def status_page(serve: bool = typer.Option(False, help="Serve on localhost and rebuild on every reload"),
+                port: int = 8766) -> None:
+    """Status page: what is being worked on (with progress), every hypothesis and why it failed."""
+    from quantlab import statuspage as db
+    if serve:
+        db.serve(port)
+    else:
+        typer.echo(db.build())
+
+
+activity_app = typer.Typer(help="Log what is being worked on (shown on the status dashboard).", no_args_is_help=True)
+app.add_typer(activity_app, name="activity")
+
+
+@activity_app.command("start")
+def activity_start(key: str, title: str, steps: str = typer.Option("", help="Step names separated by |"),
+                   expected_seconds: Optional[float] = None, kind: str = "claude", note: str = "") -> None:
+    from quantlab import status
+    status.start(key, title, [s.strip() for s in steps.split("|") if s.strip()] or None, kind=kind,
+                 expected_seconds=expected_seconds, note=note)
+
+
+@activity_app.command("update")
+def activity_update(key: str, step: Optional[int] = None, progress: Optional[float] = None,
+                    note: Optional[str] = None) -> None:
+    """--step N marks steps before N done (0-based); --progress takes 0-1."""
+    from quantlab import status
+    status.update(key, progress=progress, step=step, note=note)
+
+
+@activity_app.command("done")
+def activity_done(key: str, failed: bool = False, note: Optional[str] = None) -> None:
+    from quantlab import status
+    status.finish(key, ok=not failed, note=note)
