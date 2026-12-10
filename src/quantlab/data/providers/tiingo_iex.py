@@ -14,8 +14,8 @@ Measured behaviour (2026-12-09, free key; see DATA_PROVIDERS.md "Intraday"):
   by default (``regular_only``), using the real XNYS calendar;
 * **volume is IEX-only** (a low single-digit percentage of consolidated volume) and prices are IEX
   prices (often half-cent values, i.e. quote-derived) — not consolidated trades. Flag: PARTIAL_VOLUME;
-* tickers that no longer trade are not served under their old symbol: no delisted coverage
-  (SURVIVORSHIP_RISK).
+* some delisted tickers still resolve (CELG 2019; TWX 2018 with every volume 0), but there is no
+  delisted master or PIT universe and reused tickers resolve to today's issuer (SURVIVORSHIP_RISK).
 
 Free plan limits (tiingo.com/about/pricing): 50 requests/hour, 1,000/day, 500 unique symbols/month,
 1 GB/month. The provider throttles (default one request per 75 s ≈ 48/h), caches complete windows under
