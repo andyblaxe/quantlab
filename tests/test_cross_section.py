@@ -202,3 +202,13 @@ def test_hedged_random_entry_null_is_hedged_too(tmp_path):
     f = ResearchPipeline._fwd(d.panel, spec)
     raw = forward_return(d.panel, 21, "next_open")
     np.testing.assert_allclose(f.to_numpy(), (raw.sub(raw[h], axis=0)).to_numpy(), equal_nan=True)
+
+
+def test_threshold_portfolio_hedge(data):
+    syms = _syms(data)
+    h = syms[0]
+    run = run_strategy(data.panel, "threshold_portfolio",
+                       {"conditions": [["ret(h=5)", "<", -0.02]], "rebalance_every": 21, "hedge": h},
+                       syms, get_cost_model("retail_largecap"), holding=21)
+    assert len(run.trades) > 50 and h not in set(run.trades["symbol"])
+    assert 1.5 < run.meta["avg_gross_exposure"] <= 2.0 + 1e-9

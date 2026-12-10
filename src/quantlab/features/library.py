@@ -288,6 +288,63 @@ def _congress_buys(n, large):
     return f
 
 
+@feature_family("insider_buyers", defaults={"n": 63}, lookback=lambda q: q["n"], category="events",
+                inputs=("insider_buyers_21", "insider_buyers_42", "insider_buyers_63", "insider_buyers_126"),
+                description="Distinct officers/directors with an open-market purchase (Form 4, >= $10k per "
+                            "filing) that became known in the last n sessions (n in 21/42/63/126). A filing "
+                            "counts from the first session after its SEC filing date (Sharadar SF2, 2008-).")
+def _insider_buyers(n):
+    def f(p):
+        key = f"insider_buyers_{int(n)}"
+        if key not in p:
+            raise KeyError(f"insider_buyers needs panel[{key!r}] (us_pit data with the SF2 bulk file)")
+        return p[key].reindex_like(p["close"]).fillna(0.0)
+    return f
+
+
+def _need(p, *keys):
+    for k in keys:
+        if k not in p:
+            raise KeyError(f"needs panel[{k!r}] (us_pit data with the SF1 bulk file)")
+
+
+@feature_family("gross_prof", defaults={}, lookback=lambda q: 0, category="fundamental",
+                inputs=("f_gp", "f_assets"),
+                description="Gross profitability (Novy-Marx 2013): trailing-twelve-month gross profit / total "
+                            "assets from the latest as-reported filing known at the session (SF1 ART, counted "
+                            "from the first session after the filing date).")
+def _gross_prof():
+    def f(p):
+        _need(p, "f_gp", "f_assets")
+        a = p["f_assets"]
+        return (p["f_gp"] / a.where(a > 0)).reindex_like(p["close"])
+    return f
+
+
+@feature_family("earn_yield", defaults={}, lookback=lambda q: 0, category="fundamental",
+                inputs=("f_netinc_usd", "market_cap"),
+                description="Earnings yield: trailing-twelve-month net income to common (US$, latest filing "
+                            "known) / the last month-end market cap known at the session.")
+def _earn_yield():
+    def f(p):
+        _need(p, "f_netinc_usd", "market_cap")
+        m = p["market_cap"]
+        return (p["f_netinc_usd"] / m.where(m > 0)).reindex_like(p["close"])
+    return f
+
+
+@feature_family("quality_value", defaults={}, lookback=lambda q: 0, category="fundamental",
+                inputs=("f_gp", "f_assets", "f_netinc_usd", "market_cap"),
+                description="Average of the cross-sectional percentile ranks (that session, all stocks with "
+                            "both values) of gross_prof and earn_yield: profitable and cheap.")
+def _quality_value():
+    def f(p):
+        gp, ey = _gross_prof()(p), _earn_yield()(p)
+        ok = gp.notna() & ey.notna()
+        return ((gp.where(ok).rank(axis=1, pct=True) + ey.where(ok).rank(axis=1, pct=True)) / 2)
+    return f
+
+
 # ---------------------------------------------------------------------------------------------
 # Size and lottery features
 # ---------------------------------------------------------------------------------------------

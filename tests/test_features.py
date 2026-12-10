@@ -32,6 +32,22 @@ def test_every_feature_passes_truncation_test(family, small_panel):
         ev = (np.random.default_rng(1).random((len(idx), len(cols))) < 0.02).astype(float)
         panel = {**small_panel, "congress_buy": pd.DataFrame(ev, index=idx, columns=cols),
                  "congress_buy_large": pd.DataFrame(ev / 2, index=idx, columns=cols)}
+    if family == "insider_buyers":  # event feature: random distinct-buyer counts
+        import numpy as np
+        import pandas as pd
+        idx, cols = small_panel["close"].index, small_panel["close"].columns
+        ev = (np.random.default_rng(2).random((len(idx), len(cols))) < 0.05).astype(float)
+        panel = {**small_panel, **{f"insider_buyers_{n}": pd.DataFrame(ev, index=idx, columns=cols)
+                                   for n in (21, 42, 63, 126)}}
+    if family in ("gross_prof", "earn_yield", "quality_value"):  # fundamentals: random step panels
+        import numpy as np
+        import pandas as pd
+        idx, cols = small_panel["close"].index, small_panel["close"].columns
+        rng = np.random.default_rng(3)
+        step = lambda: pd.DataFrame(np.repeat(rng.random((len(idx) // 63 + 1, len(cols))), 63, axis=0)[: len(idx)],
+                                    index=idx, columns=cols)
+        panel = {**small_panel, "f_gp": step(), "f_assets": step() + 1, "f_netinc_usd": step() - 0.3,
+                 "market_cap": small_panel["close"] * 1e6}
     if family == "log_mcap":  # needs a market-cap panel
         panel = {**small_panel, "market_cap": small_panel["close"] * 1e6}
     assert check_no_lookahead(f, panel, n_checks=6) == []

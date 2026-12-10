@@ -1,0 +1,56 @@
+"""SF2/SF1 panels: filings count only from the session after their filing date; distinct insiders."""
+
+import numpy as np
+import pandas as pd
+
+from quantlab.data import sharadar_panels as sp
+
+IDX = pd.bdate_range("2010-01-04", periods=40)
+COLS = pd.Index(["S1", "S2"])
+
+
+def _sf2(rows):
+    base = {"formtype": "4", "transactioncode": "P", "securityadcode": "NA", "isofficer": "Y", "isdirector": "N"}
+    return pd.DataFrame([{**base, **r} for r in rows])
+
+
+def test_insider_filters_and_timing():
+    sf2 = _sf2([
+        {"ticker": "A", "date": "2010-01-05", "ownername": "X", "transactionvalue": 20_000},
+        {"ticker": "A", "date": "2010-01-05", "ownername": "Y", "transactionvalue": 5_000},   # below $10k
+        {"ticker": "A", "date": "2010-01-06", "ownername": "Z", "transactionvalue": 50_000, "transactioncode": "S"},
+        {"ticker": "A", "date": "2010-01-06", "ownername": "W", "transactionvalue": 50_000, "formtype": "RESTATED - 4"},
+        {"ticker": "A", "date": "2010-01-06", "ownername": "V", "transactionvalue": 50_000, "isofficer": "N"},
+        {"ticker": "B", "date": "2010-01-05", "ownername": "U", "transactionvalue": 6_000},
+        {"ticker": "B", "date": "2010-01-05", "ownername": "U", "transactionvalue": 6_000},   # same filing: summed
+    ])
+    ev = sp.insider_purchases(sf2, {"A": "S1", "B": "S2"})
+    assert sorted(map(tuple, ev[["symbol", "owner"]].to_numpy())) == [("S1", "X"), ("S2", "U")]
+    p = sp.distinct_buyer_panel(ev, IDX, COLS, 5)
+    filed = IDX.get_loc(pd.Timestamp("2010-01-05"))
+    assert p["S1"].iloc[: filed + 1].sum() == 0          # never on or before the filing date
+    assert (p["S1"].iloc[filed + 1: filed + 6] == 1).all()  # the 5 sessions after it
+    assert p["S1"].iloc[filed + 6:].sum() == 0
+
+
+def test_distinct_buyers_merge_repeat_filings_of_one_insider():
+    ev = pd.DataFrame({"symbol": ["S1"] * 4, "owner": ["X", "X", "Y", "Y"],
+                       "filed": pd.to_datetime(["2010-01-04", "2010-01-06", "2010-01-04", "2010-01-25"]), "value": 1e5})
+    p = sp.distinct_buyer_panel(ev, IDX, COLS, 10)["S1"].to_numpy()
+    # brute force: distinct owners with a known filing in (t-10, t]
+    known = {o: [IDX.searchsorted(d, side="right") for d in ev.loc[ev.owner == o, "filed"]] for o in ("X", "Y")}
+    brute = [sum(any(t - 10 < k <= t for k in ks) for ks in known.values()) for t in range(len(IDX))]
+    np.testing.assert_array_equal(p, brute)
+    assert p.max() == 2
+
+
+def test_fundamentals_known_from_session_after_filing_and_go_stale():
+    sf1 = pd.DataFrame({"ticker": ["A", "A", "A"], "dimension": ["ART", "ART", "ARQ"],
+                        "date": ["2010-01-08", "2010-01-20", "2010-01-12"],
+                        "gp": [1.0, 2.0, 99.0], "assets": [10.0, 10.0, 10.0], "netinccmnusd": [0.5, 0.6, 9.0]})
+    out = sp.fundamental_panels(sf1, {"A": "S1"}, IDX, COLS, max_age=15)
+    gp = out["f_gp"]["S1"]
+    a, b = IDX.get_loc(pd.Timestamp("2010-01-08")), IDX.get_loc(pd.Timestamp("2010-01-20"))
+    assert gp.iloc[: a + 1].isna().all()
+    assert (gp.iloc[a + 1: b + 1] == 1.0).all()           # ARQ row ignored; new filing not yet known on its date
+    assert (gp.iloc[b + 1: b + 17] == 2.0).all() and gp.iloc[b + 17:].isna().all()  # known session + max_age, then stale

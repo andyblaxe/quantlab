@@ -1,0 +1,128 @@
+"""Point-in-time panels from Sharadar SF2 (insider transactions, Form 4) and SF1 (fundamentals).
+
+Both read the bulk files in the git-ignored ``data/raw/sharadar`` cache (personal-use licence: the
+files stay local; only derived session x security panels enter research).
+
+Timing (no look-ahead): a Form 4 is dated by its SEC filing date and an SF1 ``ART`` row by its
+``datekey`` (the 10-K/10-Q filing date). Filing times within the day are unknown, so a filing
+counts from the first session *after* its filing date (conservative by up to a day); the strategy
+then trades at the next open after that session's close.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+INSIDER_WINDOWS = (21, 42, 63, 126)  # sessions; insider_buyers(n) is precomputed for these
+FUNDAMENTAL_FIELDS = {"gp": "f_gp", "assets": "f_assets", "netinccmnusd": "f_netinc_usd"}
+MAX_FUNDAMENTAL_AGE = 300  # sessions a filing stays current (a missed annual filing goes stale)
+
+
+def latest_bulk(cache_dir: Path, table: str) -> Path | None:
+    files = sorted(Path(cache_dir).glob(f"{table}_full_*.zip"))
+    return files[-1] if files else None
+
+
+def file_tag(path: Path) -> str:
+    """Cheap content identity for provenance: name, size and a hash of the first and last MB."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        h.update(f.read(1 << 20))
+        f.seek(max(0, path.stat().st_size - (1 << 20)))
+        h.update(f.read())
+    return f"{path.name}:{path.stat().st_size}:{h.hexdigest()[:16]}"
+
+
+def read_bulk_columns(path: Path, columns: list[str]) -> pd.DataFrame:
+    import pyarrow as pa
+    import pyarrow.csv as pc
+
+    with zipfile.ZipFile(path) as z, z.open(z.namelist()[0]) as f:
+        types = {c: pa.string() for c in columns if c in ("ticker", "date", "transactioncode", "securityadcode",
+                                                           "formtype", "isofficer", "isdirector", "ownername",
+                                                           "dimension")}
+        return pc.read_csv(f, convert_options=pc.ConvertOptions(include_columns=columns,
+                                                                column_types=types)).to_pandas()
+
+
+def first_session_after(dates: pd.Series, index: pd.DatetimeIndex) -> np.ndarray:
+    """Position in ``index`` of the first session strictly after each date (len(index) if none)."""
+    d = pd.to_datetime(dates).dt.normalize().to_numpy()
+    return index.normalize().searchsorted(d, side="right")
+
+
+# ------------------------------------------------------------------------------------------------
+# SF2: insider open-market purchases
+# ------------------------------------------------------------------------------------------------
+
+def insider_purchases(sf2: pd.DataFrame, ticker_to_id: dict[str, str], min_value: float = 10_000.0) -> pd.DataFrame:
+    """Open-market purchases (code P) of common stock (non-derivative) by officers or directors,
+    original Form 4 filings only (amendments would double count), one row per (security, insider,
+    filing date) whose purchases on that filing total at least ``min_value`` US$. Ten-percent
+    owners who are neither officer nor director are excluded (funds, not insiders)."""
+    t = sf2[(sf2["transactioncode"] == "P") & (sf2["securityadcode"] == "NA") & (sf2["formtype"] == "4")
+            & ((sf2["isofficer"] == "Y") | (sf2["isdirector"] == "Y"))]
+    t = t.assign(symbol=t["ticker"].map(ticker_to_id), filed=pd.to_datetime(t["date"]))
+    t = t[t["symbol"].notna()]
+    g = (t.groupby(["symbol", "ownername", "filed"], as_index=False)["transactionvalue"].sum())
+    return g[g["transactionvalue"] >= min_value].rename(columns={"ownername": "owner", "transactionvalue": "value"})
+
+
+def distinct_buyer_panel(events: pd.DataFrame, index: pd.DatetimeIndex, columns: pd.Index, n: int) -> pd.DataFrame:
+    """Number of *distinct* insiders with a purchase that became known within the last ``n``
+    sessions (the session it became known included). Exact: each insider covers the sessions
+    [known, known + n) of each filing; overlapping spans of the same insider are merged."""
+    arr = np.zeros((len(index) + 1, len(columns)), dtype="float32")
+    ev = events[events["symbol"].isin(columns)]
+    if len(ev):
+        pos = first_session_after(ev["filed"], index)
+        ev = ev.assign(pos=pos)
+        ev = ev[ev["pos"] < len(index)]
+        col = columns.get_indexer(ev["symbol"])
+        ev = ev.assign(col=col).sort_values(["col", "owner", "pos"])
+        starts, ends, cols = [], [], []
+        for (c, _), grp in ev.groupby(["col", "owner"], sort=False):
+            p = grp["pos"].to_numpy()
+            s, e = p[0], p[0] + n
+            for q in p[1:]:
+                if q <= e:
+                    e = q + n
+                else:
+                    starts.append(s), ends.append(e), cols.append(c)
+                    s, e = q, q + n
+            starts.append(s), ends.append(e), cols.append(c)
+        starts, ends, cols = np.array(starts), np.minimum(np.array(ends), len(index)), np.array(cols)
+        np.add.at(arr, (starts, cols), 1.0)
+        np.add.at(arr, (ends, cols), -1.0)
+        arr = np.cumsum(arr, axis=0)
+    return pd.DataFrame(arr[: len(index)], index=index, columns=columns)
+
+
+# ------------------------------------------------------------------------------------------------
+# SF1: as-reported trailing-twelve-month fundamentals
+# ------------------------------------------------------------------------------------------------
+
+def fundamental_panels(sf1: pd.DataFrame, ticker_to_id: dict[str, str], index: pd.DatetimeIndex,
+                       columns: pd.Index, fields: dict[str, str] = FUNDAMENTAL_FIELDS,
+                       max_age: int = MAX_FUNDAMENTAL_AGE) -> dict[str, pd.DataFrame]:
+    """Each field from the latest as-reported TTM (``ART``) filing known at each session: a filing
+    is known from the first session after its filing date (``date`` = datekey) and stays current
+    for at most ``max_age`` sessions."""
+    a = sf1[sf1["dimension"] == "ART"]
+    a = a.assign(symbol=a["ticker"].map(ticker_to_id))
+    a = a[a["symbol"].isin(columns)]
+    pos = first_session_after(a["date"], index)
+    a = a.assign(pos=pos)
+    a = a[a["pos"] < len(index)].sort_values(["pos", "date"])
+    out = {}
+    for src, key in fields.items():
+        last = a.drop_duplicates(["pos", "symbol"], keep="last")
+        arr = np.full((len(index), len(columns)), np.nan, dtype="float32")
+        arr[last["pos"].to_numpy(), columns.get_indexer(last["symbol"])] = last[src].to_numpy(dtype="float32")
+        out[key] = pd.DataFrame(arr, index=index, columns=columns).ffill(limit=max_age)
+    return out

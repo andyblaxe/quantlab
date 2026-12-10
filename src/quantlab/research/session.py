@@ -247,8 +247,32 @@ def us_pit_data(settings: Settings | None = None, start: str | None = None, end:
         data.panel["congress_buy"] = congress_purchase_panel(congress.frame, idx, cols)
         data.panel["congress_buy_large"] = congress_purchase_panel(congress.frame, idx, cols, min_amount=15_001.0)
         data.dataset_hashes["congress_trades"] = congress.content_hash
+    add_sharadar_fundamental_panels(data, s, dict(zip(vid["value"], vid["security_id"])))
     data.quality_issues = forced_validation_errors(st, [("bars_daily", bars), ("corporate_actions", actions)])
     return data
+
+
+def add_sharadar_fundamental_panels(data: ResearchData, s: Settings, ticker_to_id: dict[str, str]) -> None:
+    """Insider purchases (SF2, 2008-) and TTM fundamentals (SF1) from the local bulk files, when
+    present: ``insider_buyers_{n}`` for n in INSIDER_WINDOWS and ``f_gp``/``f_assets``/``f_netinc_usd``."""
+    from quantlab.data import sharadar_panels as sp
+
+    cache = Path(s.data_dir) / "raw" / "sharadar"
+    idx, cols = data.panel["close"].index, data.panel["close"].columns
+    sf2 = sp.latest_bulk(cache, "SF2")
+    if sf2 is not None:
+        raw = sp.read_bulk_columns(sf2, ["ticker", "date", "formtype", "ownername", "isdirector", "isofficer",
+                                         "transactioncode", "securityadcode", "transactionvalue"])
+        ev = sp.insider_purchases(raw, ticker_to_id)
+        del raw
+        for n in sp.INSIDER_WINDOWS:
+            data.panel[f"insider_buyers_{n}"] = sp.distinct_buyer_panel(ev, idx, cols, n)
+        data.dataset_hashes["sharadar_sf2"] = sp.file_tag(sf2)
+    sf1 = sp.latest_bulk(cache, "SF1")
+    if sf1 is not None:
+        raw = sp.read_bulk_columns(sf1, ["ticker", "dimension", "date", *sp.FUNDAMENTAL_FIELDS])
+        data.panel.update(sp.fundamental_panels(raw, ticker_to_id, idx, cols))
+        data.dataset_hashes["sharadar_sf1"] = sp.file_tag(sf1)
 
 
 # development evaluations load the US universe only through the end of validation (2018), so the

@@ -278,6 +278,94 @@ def program_exploration_v2() -> list[HypothesisSpec]:
 
 
 # ---------------------------------------------------------------------------------------------
+# Insider purchases (SF2) and fundamentals (SF1), owner request 2026-12-10. Designed before any
+# return was looked at (only data coverage counts). Lesson of H-000028/32: a long-only book's daily
+# returns are dominated by the market, so each book is hedged with the index of its universe (SPY
+# for large caps, IWM for small) and the claim is about beating that index after costs.
+# SF2 starts in January 2008: the insider hypotheses use data from April 2008 (a full 63-session
+# window of filings) with the project's train end, validation and untouched partition unchanged.
+INSIDER_SPLIT = {"data_start": "2008-04-01", "train_end": "2012-12-31"}
+
+
+def program_sharadar_fundamentals_v1() -> list[HypothesisSpec]:
+    ins_lit = ("Officers and directors buying their own stock on the open market predict higher returns "
+               "(Seyhun 1986; Lakonishok & Lee 2001; Jeng, Metrick & Zeckhauser 2003); purchases carry more "
+               "information than sales, which are often for liquidity, and several insiders buying together "
+               "carry more than one (Cohen, Malloy & Pomorski 2012 on opportunistic trades). The tradable "
+               "signal is the Form 4 filing, usually within two business days of the trade.")
+    small = dict(universe="us_small_pit", cost_profile="retail_smallcap",
+                 hedge={"hedge": US_SMALLCAP_HEDGE_ID, "hedge_ratio": 1.0})
+    large = dict(universe="us_large_pit", cost_profile="retail_largecap",
+                 hedge={"hedge": US_MARKET_ID, "hedge_ratio": 1.0})
+
+    def ins(u, name, q, st, gt):
+        def par(n):
+            return {"conditions": [[f"insider_buyers(n={n})", ">", gt]], "rebalance_every": 21, **u["hedge"]}
+        return HypothesisSpec(
+            name=name, question=q, statement=st, mechanism=Mechanism.BEHAVIORAL, rationale=ins_lit,
+            family="insider", universe=u["universe"], strategy="threshold_portfolio", params=par(63),
+            param_neighbors=[par(42), par(126)], direction="long_short", holding_period=21,
+            cost_profile=u["cost_profile"], data_requirements=["bars_daily", "sharadar_sf2"],
+            split_override=INSIDER_SPLIT)
+
+    hedge_txt = {"us_small_pit": "IWM", "us_large_pit": "SPY"}
+
+    def ins_statement(u, k):
+        who = "at least one officer or director" if k == 1 else "at least two different officers or directors"
+        return (f"An equal-weighted portfolio of {u['universe']} members where {who} made an open-market purchase "
+                f"(Form 4, >= $10,000 per filing) that became public in the last 63 sessions, rebalanced every 21 "
+                f"sessions at the next open and short {hedge_txt[u['universe']]} equal to the long notional, earns a "
+                f"positive mean net return per holding (name minus {hedge_txt[u['universe']]}, after costs and "
+                f"borrow) that beats equally hedged random holdings of {u['universe']} members.")
+
+    fund_common = dict(family="fundamentals", universe="us_large_pit", strategy="quantile_portfolio",
+                       direction="long_short", holding_period=63, cost_profile="retail_largecap",
+                       data_requirements=["bars_daily", "sharadar_sf1"])
+
+    def fund(name, q, st, mech, why, feat):
+        par = {"feature": feat, "side": "top", "rebalance_every": 63, **large["hedge"]}
+        return HypothesisSpec(name=name, question=q, statement=st, mechanism=mech, rationale=why,
+                              params={**par, "quantile": 0.2},
+                              param_neighbors=[{**par, "quantile": x} for x in (0.1, 0.3)], **fund_common)
+
+    def fund_statement(what):
+        return (f"An equal-weighted portfolio of the top 20% of us_large_pit members by {what}, using only filings "
+                "known at the time, rebalanced every 63 sessions at the next open and short SPY equal to the long "
+                "notional, earns a positive mean net return per holding (name minus SPY, after costs and borrow) "
+                "that beats equally hedged random holdings of us_large_pit members.")
+
+    return [
+        ins(small, "insider_buys_small_any_63d",
+            "Do small caps whose officers or directors recently bought shares beat the small-cap index?",
+            ins_statement(small, 1), 0.5),
+        ins(small, "insider_buys_small_cluster_63d",
+            "Do small caps bought by two or more of their own officers or directors beat the small-cap index?",
+            ins_statement(small, 2), 1.5),
+        ins(large, "insider_buys_large_any_63d",
+            "Do large caps whose officers or directors recently bought shares beat the S&P 500?",
+            ins_statement(large, 1), 0.5),
+        fund("fund_large_gross_profitability_q",
+             "Do the most profitable large caps (gross profit / assets) beat the market?",
+             fund_statement("gross profitability (trailing-twelve-month gross profit / total assets)"),
+             Mechanism.BEHAVIORAL, "Gross profitability predicts returns as strongly as value, and the two are "
+             "negatively correlated (Novy-Marx 2013); investors under-price durable profitability (quality, "
+             "Asness, Frazzini & Pedersen 2019). Quarterly rebalancing of large caps keeps costs small.",
+             "gross_prof"),
+        fund("fund_large_earnings_yield_q",
+             "Do the cheapest large caps by earnings yield beat the market?",
+             fund_statement("earnings yield (trailing-twelve-month net income / market cap)"),
+             Mechanism.RISK_PREMIUM, "Value premium (Basu 1977; Fama & French 1992): cheap stocks have earned "
+             "more, as compensation for distress risk or from over-extrapolation of past growth. Known to have "
+             "been weak since 2007, which this test should reflect.", "earn_yield"),
+        fund("fund_large_quality_value_q",
+             "Do large caps that are both profitable and cheap beat the market?",
+             fund_statement("the average of their gross-profitability and earnings-yield percentile ranks"),
+             Mechanism.BEHAVIORAL, "Profitability and value hedge each other (Novy-Marx 2013): combining them "
+             "gave a steadier premium than either alone.", "quality_value"),
+    ]
+
+
+# ---------------------------------------------------------------------------------------------
 # House of Representatives purchase disclosures (owner proposal, 2026-12; data: DATA_GAPS.md G9).
 # Disclosures start in 2014, after the project's train_end, so these hypotheses carry their own split
 # inside the development window (owner decision 2026-12-10): train 2014-2016, validation 2017-2018;
@@ -327,4 +415,4 @@ def program_congress_v1() -> list[HypothesisSpec]:
 
 
 PROGRAMS = {"v1": program_v1, "exploration_v1": program_exploration_v1, "congress_v1": program_congress_v1,
-            "exploration_v2": program_exploration_v2}
+            "exploration_v2": program_exploration_v2, "sharadar_fundamentals_v1": program_sharadar_fundamentals_v1}
