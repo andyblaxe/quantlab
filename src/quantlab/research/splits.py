@@ -28,8 +28,10 @@ class SplitPlan:
     def to_dict(self) -> dict:
         return asdict(self)
 
-    def boundaries(self, sessions: pd.DatetimeIndex) -> dict[str, tuple[pd.Timestamp, pd.Timestamp]]:
-        """Inclusive (start, end) session bounds of each partition given available sessions."""
+    def boundaries(self, sessions: pd.DatetimeIndex, require_test: bool = True) -> dict[str, tuple[pd.Timestamp, pd.Timestamp]]:
+        """Inclusive (start, end) session bounds of each partition given available sessions. With
+        ``require_test=False`` data that ends at the validation end (the untouched years physically
+        absent) yields train and validation bounds only."""
         s = pd.DatetimeIndex(sessions).sort_values()
         if self.data_start:
             s = s[s >= pd.Timestamp(self.data_start)]
@@ -45,6 +47,8 @@ class SplitPlan:
         out = {}
         for name, part in (("train", train), ("validation", val), ("test", test)):
             if len(part) == 0:
+                if name == "test" and not require_test:
+                    continue
                 raise ValueError(f"split plan leaves the {name} partition empty for this data")
             out[name] = (part[0], part[-1])
         return out

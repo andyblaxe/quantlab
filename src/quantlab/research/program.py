@@ -240,4 +240,53 @@ def program_exploration_v1() -> list[HypothesisSpec]:
     ]
 
 
-PROGRAMS = {"v1": program_v1, "exploration_v1": program_exploration_v1}
+# ---------------------------------------------------------------------------------------------
+# House of Representatives purchase disclosures (owner proposal, 2026-12; data: DATA_GAPS.md G9).
+# Disclosures start in 2014, after the project's train_end, so these hypotheses carry their own split
+# inside the development window (owner decision 2026-12-10): train 2014-2016, validation 2017-2018;
+# the untouched partition (2019+) is the project's and does not move.
+CONGRESS_SPLIT = {"data_start": "2014-01-02", "train_end": "2016-12-30"}
+
+
+def program_congress_v1() -> list[HypothesisSpec]:
+    common = dict(universe="us_large_pit", strategy="threshold_portfolio", direction="long", instrument_type="equity",
+                  cost_profile="retail_largecap", family="congress", holding_period=5,
+                  split_override=CONGRESS_SPLIT, mechanism=Mechanism.INSTITUTIONAL,
+                  data_requirements=["bars_daily", "congress_trades"])
+
+    def cond(n, large=0, gt=0.5):
+        return {"conditions": [[f"congress_buys(n={n},large={large})", ">", gt]], "rebalance_every": 5}
+
+    lit = ("Members of Congress may trade on policy information (Ziobrowski et al. 2004, 2011 found abnormal "
+           "returns before 2002; Eggers & Hainmueller 2013 found none 2004-2008; the 2012 STOCK Act made "
+           "trades public within 45 days). The tradable signal is the public filing, weeks after the trade.")
+    return [
+        HypothesisSpec(
+            name="congress_house_buys_21d",
+            question="Do large caps that House members disclosed buying in the last month beat other large caps?",
+            statement="An equal-weighted portfolio of us_large_pit members with at least one House purchase "
+                      "disclosure made public in the last 21 sessions, rebalanced every 5 sessions at the next "
+                      "open, earns a positive mean net return per holding that beats random holdings of "
+                      "us_large_pit members over the same periods.",
+            rationale=lit, params=cond(21), param_neighbors=[cond(10), cond(42)], **common),
+        HypothesisSpec(
+            name="congress_house_large_buys_21d",
+            question="Do larger disclosed purchases ($15,001+) carry more information?",
+            statement="As congress_house_buys_21d, counting only purchases whose disclosed range starts at "
+                      "$15,001 or more.",
+            rationale=lit + " Larger positions should reflect more conviction than the common $1,001-$15,000 "
+                            "range.",
+            params=cond(21, 1), param_neighbors=[cond(10, 1), cond(42, 1)], **common),
+        HypothesisSpec(
+            name="congress_house_cluster_buys_63d",
+            question="Do stocks bought in two or more disclosures within three months beat other large caps?",
+            statement="An equal-weighted portfolio of us_large_pit members with at least two House purchase "
+                      "disclosures made public in the last 63 sessions, rebalanced every 5 sessions, earns a "
+                      "positive mean net return per holding that beats random us_large_pit holdings.",
+            rationale=lit + " Repeated or multi-member buying is a stronger signal than one disclosure "
+                            "(cf. insider-purchase clusters).",
+            params=cond(63, 0, 1.5), param_neighbors=[cond(63, 0, 2.5), cond(42, 0, 1.5)], **common),
+    ]
+
+
+PROGRAMS = {"v1": program_v1, "exploration_v1": program_exploration_v1, "congress_v1": program_congress_v1}

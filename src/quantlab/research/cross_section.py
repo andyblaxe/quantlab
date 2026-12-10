@@ -68,6 +68,18 @@ def quantile_portfolio(panel, params, symbols, cache) -> pd.DataFrame:
                           params.get("side", "top"), int(params.get("rebalance_every", 21)))
 
 
+def threshold_portfolio(panel, params, symbols, cache) -> pd.DataFrame:
+    """Equal weights on every eligible name whose conditions all hold, set on rebalance rows only."""
+    from quantlab.research.strategies import _conditions_mask
+
+    m = _conditions_mask(panel, params["conditions"], cache).reindex(columns=symbols).fillna(False).astype(bool)
+    m &= _eligible_frame(cache, panel, symbols)
+    reb = rebalance_rows(m.index, int(params.get("rebalance_every", 5)))
+    w = m.astype(float).div(m.sum(axis=1).replace(0, np.nan), axis=0).fillna(0.0)  # none: cash
+    w.loc[~reb] = np.nan
+    return w
+
+
 # --- model ------------------------------------------------------------------------------------
 _MODEL_KEYS = ("features", "horizon", "sample_every", "rebalance_every", "min_train_years", "seed",
                "max_iter", "learning_rate", "max_leaf_nodes", "l2_regularization")
@@ -155,7 +167,9 @@ def model_portfolio(panel, params, symbols, cache) -> pd.DataFrame:
 def period_trades(weights: pd.DataFrame, panel, execution: str, cost_frac_per_side: float) -> pd.DataFrame:
     """One trade per name per holding period: decision on a rebalance row t (weight > 0), entry at
     the session after t, exit at the session after the next rebalance row (or the last close within
-    the period if the security stops trading first)."""
+    the period if the security stops trading first). A one-way cost is charged only where the name
+    is bought (not held in the previous period) and where it is sold (not kept in the next); the
+    rebalancing of retained names is in the portfolio engine's daily returns only."""
     cols = list(weights.columns)
     px = (panel["open"] if execution == "next_open" else panel["close"]).reindex(columns=cols).to_numpy(dtype=float)
     raw = (panel["raw_open"] if execution == "next_open" else panel["raw_close"]).reindex(columns=cols).to_numpy(dtype=float)
@@ -163,18 +177,21 @@ def period_trades(weights: pd.DataFrame, panel, execution: str, cost_frac_per_si
     W = weights.to_numpy(dtype=float)
     idx = weights.index
     reb = np.flatnonzero(~np.all(np.isnan(W), axis=1))
-    c = 2 * cost_frac_per_side
+    held = np.nan_to_num(W[reb]) > 0  # held after each rebalance
     out = []
     for k in range(len(reb) - 1):
         t, e, x = reb[k], reb[k] + 1, reb[k + 1] + 1
         if x >= len(idx):
             break
-        j = np.flatnonzero(np.nan_to_num(W[t]) > 0)
+        j = np.flatnonzero(held[k])
+        # costs where the name is actually bought (not held before) and sold (not kept after)
+        bought = ~held[k - 1, j] if k > 0 else np.ones(len(j), dtype=bool)
+        cost = cost_frac_per_side * (bought.astype(float) + (~held[k + 1, j]).astype(float))
         p_in = px[e, j]
         p_out = np.where(np.isfinite(px[x, j]), px[x, j], last_close[x, j])  # stopped: last close
         g = p_out / p_in - 1.0
         ok = np.isfinite(g)
-        for jj, gg in zip(j[ok], g[ok]):
-            out.append((cols[jj], idx[t], idx[e], idx[x], 1.0, float(raw[e, jj]), float(gg), c, float(gg) - c))
+        for jj, gg, cc in zip(j[ok], g[ok], cost[ok]):
+            out.append((cols[jj], idx[t], idx[e], idx[x], 1.0, float(raw[e, jj]), float(gg), float(cc), float(gg - cc)))
     return pd.DataFrame(out, columns=["symbol", "signal_session", "entry_session", "exit_session", "direction",
                                       "entry_price_raw", "gross_ret", "cost_frac", "net_ret"])

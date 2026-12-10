@@ -73,7 +73,9 @@ class ResearchPipeline:
         self.n_boot, self.n_perm, self.mc_paths = n_boot, n_perm, mc_paths
         self.wf_min_train, self.wf_test = wf_min_train, wf_test
         self.all_sessions = data.panel["close"].index
-        self.bounds = plan.boundaries(self.all_sessions)
+        # development-only data (loaded through validation_end) has no test partition; the untouched
+        # test needs data that contains it
+        self.bounds = plan.boundaries(self.all_sessions, require_test=False)
 
     # ------------------------------------------------------------------------------------------
     # helpers
@@ -175,7 +177,10 @@ class ResearchPipeline:
     def _walk_forward(self, dev_panel, spec: HypothesisSpec, base_run: StrategyRun) -> dict:
         candidates = [spec.params] + list(spec.param_neighbors)
         runs = [base_run] + [self._run(dev_panel, spec, p) for p in spec.param_neighbors]
-        folds = walk_forward_folds(dev_panel["close"].index, self.wf_min_train, self.wf_test,
+        idx = dev_panel["close"].index
+        if self.plan.data_start:  # folds start with the plan's data (a later-starting source)
+            idx = idx[idx >= pd.Timestamp(self.plan.data_start)]
+        folds = walk_forward_folds(idx, self.wf_min_train, self.wf_test,
                                    purge_sessions=max(spec.holding_period, 1), end=self.plan.development_end)
         rows, oos = [], []
         for f in folds:
@@ -307,9 +312,35 @@ class ResearchPipeline:
     # ------------------------------------------------------------------------------------------
     # Stage 1
     # ------------------------------------------------------------------------------------------
+    def for_spec(self, spec: HypothesisSpec) -> "ResearchPipeline":
+        """This pipeline, or a copy on the hypothesis' own split (``spec.split_override``): a later
+        data start and an earlier train end, with the project's validation end — and therefore its
+        untouched partition — unchanged."""
+        o = spec.split_override
+        if not o:
+            return self
+        if set(o) - {"data_start", "train_end"}:
+            raise PipelineError(f"split_override may set only data_start and train_end, got {sorted(o)}")
+        plan = replace(self.plan, data_start=o["data_start"], train_end=o["train_end"])
+        if plan == self.plan:
+            return self
+        ds, te, ve = pd.Timestamp(plan.data_start), pd.Timestamp(plan.train_end), pd.Timestamp(self.plan.validation_end)
+        if self.plan.data_start and ds < pd.Timestamp(self.plan.data_start):
+            raise PipelineError("split_override cannot start before the project's data_start")
+        if not ds < te < ve:
+            raise PipelineError("split_override needs data_start < train_end < the project's validation_end")
+        sub = ResearchPipeline(self.reg, self.data, plan, self.art, capital=self.capital,
+                               max_concurrent=self.max_concurrent, seed=self.seed, n_boot=self.n_boot,
+                               n_perm=self.n_perm, mc_paths=self.mc_paths, wf_min_train=self.wf_min_train,
+                               wf_test=self.wf_test)
+        assert sub.bounds.get("test") == self.bounds.get("test")  # the untouched partition never moves
+        return sub
+
     def evaluate(self, hid: str, reason: str = "") -> dict:
         spec = load_hypothesis(self.reg, hid)
         require_registered(self.reg, hid, spec)
+        if self.for_spec(spec) is not self:
+            return self.for_spec(spec).evaluate(hid, reason)
         if hypothesis_status(self.reg, hid) != HypothesisStatus.REGISTERED:
             raise PipelineError(f"{hid} is {hypothesis_status(self.reg, hid)}; development evaluation runs once")
         crit = AcceptanceCriteria(**spec.acceptance)
@@ -604,6 +635,10 @@ class ResearchPipeline:
     def run_untouched_test(self, hid: str, reason: str = "final one-time out-of-sample test") -> dict:
         spec = load_hypothesis(self.reg, hid)
         require_registered(self.reg, hid, spec)
+        if self.for_spec(spec) is not self:
+            return self.for_spec(spec).run_untouched_test(hid, reason)
+        if "test" not in self.bounds:
+            raise PipelineError("this dataset ends at the validation end; load the full data for the untouched test")
         if hypothesis_status(self.reg, hid) != HypothesisStatus.FROZEN:
             raise PipelineError(f"{hid} is {hypothesis_status(self.reg, hid)}; only FROZEN hypotheses are tested")
         crit = AcceptanceCriteria(**spec.acceptance)

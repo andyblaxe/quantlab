@@ -147,3 +147,37 @@ def test_dsr_not_inflated_by_heterogeneous_bad_trials(tmp_path):
     assert dsr["dsr"] >= 0.95, dsr
     assert "diagnostic_empirical_dispersion" in dsr
     assert out["signal_status"] == "VALIDATING", out["conclusion"]
+
+
+def test_split_override_keeps_untouched_partition_and_rejects_moves(tmp_path):
+    reg, pipe = _pipeline(tmp_path, ar1=-0.45)
+    late = _spec(name="late source", split_override={"data_start": "2015-01-02", "train_end": "2016-06-30"})
+    sub = pipe.for_spec(late)
+    assert sub is not pipe and sub.bounds["test"] == pipe.bounds["test"]
+    assert sub.bounds["train"][0] >= __import__("pandas").Timestamp("2015-01-02")
+    assert sub.bounds["validation"][1] == pipe.bounds["validation"][1]
+    for bad in ({"data_start": "2015-01-02", "train_end": "2016-06-30", "validation_end": "2020-12-31"},
+                {"data_start": "2015-01-02", "train_end": "2019-06-30"}):  # beyond validation_end
+        with pytest.raises(PipelineError):
+            pipe.for_spec(_spec(name="bad", split_override=bad))
+    assert _spec().spec_hash() != late.spec_hash()
+    hid = register_hypothesis(reg, late)
+    out = pipe.evaluate(hid)
+    assert out["results"]["bounds"]["train"][0] >= "2015-01-02"
+    assert out["results"]["bounds"]["test"] == [str(d.date()) for d in pipe.bounds["test"]]
+    assert pipe.vault.total_accesses() == 0
+
+
+def test_development_only_data_evaluates_but_cannot_run_untouched_test(tmp_path):
+    from quantlab.research.vault import truncate_panel
+    reg, pipe = _pipeline(tmp_path, ar1=-0.45)
+    data = pipe.data
+    data.panel = truncate_panel(data.panel, PLAN.development_end)
+    dev = ResearchPipeline(reg, data, PLAN, pipe.art, n_boot=100, n_perm=100, mc_paths=100,
+                           wf_min_train=504, wf_test=252)
+    assert "test" not in dev.bounds
+    hid = register_hypothesis(reg, _spec())
+    assert dev.evaluate(hid)["signal_status"] == "VALIDATING"
+    with pytest.raises(PipelineError):
+        dev.run_untouched_test(hid)
+    assert dev.vault.total_accesses() == 0

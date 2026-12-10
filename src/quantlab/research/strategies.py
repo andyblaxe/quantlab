@@ -112,12 +112,15 @@ def constant_weights(panel, params, symbols, cache) -> pd.DataFrame:
 
 
 SIGNAL_TEMPLATES = {"threshold_event": threshold_signal, "quantile_event": quantile_signal}
-from quantlab.research.cross_section import model_portfolio, period_trades, quantile_portfolio  # noqa: E402
+from quantlab.research.cross_section import (  # noqa: E402
+    model_portfolio, period_trades, quantile_portfolio, threshold_portfolio,
+)
 
 POSITION_TEMPLATES = {"state_position": state_weights, "buy_and_hold": constant_weights,
-                      "quantile_portfolio": quantile_portfolio, "model_portfolio": model_portfolio}
+                      "quantile_portfolio": quantile_portfolio, "model_portfolio": model_portfolio,
+                      "threshold_portfolio": threshold_portfolio}
 # position templates that set weights on rebalance rows only (NaN rows = hold, no daily re-trading)
-HOLD_TEMPLATES = {"quantile_portfolio", "model_portfolio"}
+HOLD_TEMPLATES = {"quantile_portfolio", "model_portfolio", "threshold_portfolio"}
 SEGMENT_TEMPLATES = {"segment_hold"}
 
 

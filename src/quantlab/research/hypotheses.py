@@ -67,9 +67,16 @@ class HypothesisSpec(BaseModel):
     generated_by: str = "human"
     exploratory: bool = False
     acceptance: dict[str, Any] = Field(default_factory=lambda: AcceptanceCriteria().to_dict())
+    # For a data source that starts after the project's train_end: {"data_start": ..., "train_end": ...}
+    # inside the development window. It can never move validation_end, so the untouched years stay
+    # sealed (enforced by the pipeline). Omitted from the hash when unset (older specs keep theirs).
+    split_override: dict[str, str] | None = None
 
     def spec_hash(self) -> str:
-        return hashlib.sha256(canonical_json(self.model_dump(mode="json")).encode()).hexdigest()
+        d = self.model_dump(mode="json")
+        if d.get("split_override") is None:
+            d.pop("split_override", None)
+        return hashlib.sha256(canonical_json(d).encode()).hexdigest()
 
 
 class DuplicateHypothesis(ValueError):

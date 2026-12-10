@@ -134,3 +134,29 @@ def test_congress_panel_uses_availability_not_trade_date():
     assert p["S:2"].sum() == 0
     big = congress_purchase_panel(t, idx, cols, min_amount=15_001.0)
     assert big["S:1"].sum() == 1 and big.at[idx[3], "S:1"] == 1
+
+
+def test_period_trades_charge_costs_only_on_entry_and_exit():
+    idx = pd.bdate_range("2020-01-01", periods=12)
+    px = pd.DataFrame({"A": np.linspace(10, 11, 12), "B": np.linspace(20, 21, 12)}, index=idx)
+    panel = {"open": px, "close": px, "raw_open": px, "raw_close": px}
+    w = pd.DataFrame(np.nan, index=idx, columns=["A", "B"])
+    w.iloc[0] = [1.0, 0.0]
+    w.iloc[3] = [0.5, 0.5]  # A kept, B bought
+    w.iloc[6] = [0.0, 1.0]  # A sold, B kept
+    w.iloc[9] = [0.0, 1.0]
+    tr = cs.period_trades(w, panel, "next_open", 0.001).set_index(["symbol", "signal_session"])["cost_frac"]
+    assert np.isclose(tr[("A", idx[0])], 0.001)  # bought, kept
+    assert np.isclose(tr[("A", idx[3])], 0.001)  # kept from before, sold after
+    assert np.isclose(tr[("B", idx[3])], 0.001)  # bought, kept
+    assert np.isclose(tr[("B", idx[6])], 0.0)  # held throughout
+
+
+def test_threshold_portfolio_holds_all_names_meeting_conditions(data):
+    syms = _syms(data)
+    w = cs.threshold_portfolio(data.panel, {"conditions": [["ret(h=5)", "<", -0.03]], "rebalance_every": 5},
+                               syms, {})
+    rows = w.notna().any(axis=1)
+    x = data.panel["close"][syms] / data.panel["close"][syms].shift(5) - 1
+    t = w.index[rows][200]
+    assert set(w.columns[w.loc[t] > 0]) == set(x.columns[(x.loc[t] < -0.03)])

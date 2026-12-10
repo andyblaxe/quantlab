@@ -334,17 +334,21 @@ def generate(template: str, universe: str, budget: int = 24, demo: bool = False)
     typer.echo(f"registered {len(ids)}: {', '.join(ids)}")
 
 
-def _pipeline(demo: bool, universe: str | None = None):
-    """Pipeline on the dataset that holds ``universe`` (the ETF program's data by default)."""
+def _pipeline(demo: bool, universe: str | None = None, untouched: bool = False):
+    """Pipeline on the dataset that holds ``universe`` (the ETF program's data by default). The US
+    universes load data through the validation end only, unless ``untouched`` (the one-time test)."""
     from quantlab.research.session import (
-        DATA_LOADERS, DEMO_PLAN, demo_data, demo_market, ensure_split_plan, load_split_plan, make_pipeline, real_data,
+        DATA_LOADERS, DEMO_PLAN, US_UNIVERSES, demo_data, demo_market, ensure_split_plan, load_split_plan,
+        make_pipeline, real_data, us_pit_data,
     )
     ws = _ws(demo)
     if demo:
         plan = ensure_split_plan(ws, DEMO_PLAN, "demo split plan (SIMULATED data)")
         return ws, make_pipeline(ws, demo_data(demo_market()), plan)
     plan = ensure_split_plan(ws, load_split_plan(), "initial project split plan")
-    return ws, make_pipeline(ws, DATA_LOADERS.get(universe, lambda: real_data())(), plan)
+    loader = (lambda: us_pit_data(end=None)) if untouched and universe in US_UNIVERSES else \
+        DATA_LOADERS.get(universe, lambda: real_data())
+    return ws, make_pipeline(ws, loader(), plan)
 
 
 def _universe_of(ws, hid: str) -> str:
@@ -413,7 +417,7 @@ def research_explore(universe: str = typer.Option("us_small_pit"), horizons: str
 def untouched_test(hypothesis_id: str, demo: bool = False) -> None:
     """Open the vault ONCE for a FROZEN hypothesis and evaluate it on untouched data."""
     ws = _ws(demo)
-    ws, pipe = _pipeline(demo, None if demo else _universe_of(ws, hypothesis_id))
+    ws, pipe = _pipeline(demo, None if demo else _universe_of(ws, hypothesis_id), untouched=True)
     out = pipe.run_untouched_test(hypothesis_id)
     typer.echo(f"{hypothesis_id} → {out['signal_status']}: {out['conclusion']}\n    next: {out['next_step']}")
 
