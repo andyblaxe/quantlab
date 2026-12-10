@@ -197,7 +197,10 @@ estimates/PIT-membership providers: interface only.
    **Next:** build `sp500_pit` (MembershipUniverse, kind `stock_pit`)
    with bars for every member on each date, re-point EDGAR to the master's CIKs, then run PEAD and
    Kotegawa.
-2b. **Congressional trades (proposed, not started):** House Clerk periodic transaction reports (free;
+2b. **Congressional trades (data built 2026-12-09, awaiting owner review — no hypothesis registered):**
+   `data/providers/house.py` + `quantlab data fetch-house`; 58,100 transactions from 6,020 electronic
+   House PTRs 2014–2026, 2,463 scanned PTRs counted but not parsed (no OCR); data quality in
+   DATA_GAPS.md G8 (≈18k usable purchase events). Original proposal: House Clerk periodic transaction reports (free;
    yearly XML index with filing dates + one PDF per report). Signal = filing date (trades may be
    disclosed up to 45 days late), purchases only, next-open entry, hold 21/63, vs S&P 500 and random
    entries. Senate eFD left out pending the owner's decision (terms of use; Ethics in Government Act

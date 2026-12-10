@@ -55,7 +55,7 @@ I CERTIFY that the statements I have made on the attached Periodic Transaction R
 Digitally Signed: Hon. Jane Doe , 03/20/2020
 """
 
-PTR_2020 = HEADER + """JT aCI Worldwide, Inc. (aCIW) [ST] P 01/07/2020 02/01/2020 $1,001 - $15,000
+PTR_2020 = HEADER + """2000000597 JT aCI Worldwide, Inc. (aCIW) [ST] P 01/07/2020 02/01/2020 $1,001 - $15,000
 FILINg STaTUS: New
 SUBHoLDINg oF: Family Trust > Brokerage account 1
 Alphabet Inc. - Class A (gOOgl)
@@ -181,6 +181,8 @@ def test_amount_ranges():
     lo, hi = parse_amount("Spouse/DC Over $1,000,000")
     assert lo == 1_000_001 and np.isnan(hi)
     assert all(np.isnan(parse_amount("n/a")))
+    assert parse_amount("$758.17") == (758.17, 758.17)  # exact amount disclosed
+    assert parse_amount("$1,500 - $2,000") == (1500.0, 2000.0)
 
 
 def test_electronic_2020_report():

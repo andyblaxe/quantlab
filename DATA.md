@@ -161,7 +161,7 @@ queries run directly over Parquet.
 | Tiingo daily + actions | `TiingoProvider` | Parser tested; live untested; needs `TIINGO_API_KEY` | REAL; SURVIVORSHIP_RISK |
 | FRED / ALFRED | `FredProvider` | Parser tested; live untested; needs `FRED_API_KEY` | REAL (flag REVISABLE_NO_VINTAGE without vintages) |
 | Cboe indices (VIX, VIX3M, …) | `CboeIndexProvider` | Parser tested; live untested | REAL |
-| House periodic transaction reports | `HouseProvider` | Parser tested on fixtures; live fetch run 2026-12-08 | REAL |
+| House periodic transaction reports | `HouseProvider` | Parser tested on fixtures; full 2013–2026 fetch run 2026-12-09 | REAL |
 | Options EOD, intraday, estimates, PIT membership | — | **Interface only.** Paid data required (see PLAN.md §6) | — |
 
 Providers raise `CapabilityNotSupported` for anything they cannot supply and

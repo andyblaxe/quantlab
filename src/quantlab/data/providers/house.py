@@ -74,7 +74,7 @@ TX_RE = re.compile(
     re.I)
 TX_TYPE_ONLY_RE = re.compile(r"^(P|S\s*\(\s*partial\s*\)|S|E)$", re.I)
 TX_NO_DATES_RE = re.compile(r"^(P|S\s*\(\s*partial\s*\)|S|E)\s+\d{1,2}/\d{1,2}/\d{2,4}$", re.I)
-AMOUNT_RE = re.compile(r"(?:(spouse/dc\s+)?over\s+\$\s*([\d,]+))|(?:\$\s*([\d,]+)\s*(?:-\s*(?:\$\s*([\d,]+))?)?)", re.I)
+AMOUNT_RE = re.compile(r"(?:(spouse/dc\s+)?over\s+\$\s*([\d,]+))|(?:\$\s*([\d,]+(?:\.\d+)?)\s*(-\s*(?:\$\s*([\d,]+))?)?)", re.I)
 AMOUNT_TAIL_RE = re.compile(r"^-?\s*\$\s*[\d,]+\s*-?$")
 CODE_RE = re.compile(r"\[\s*([A-Za-z0-9]{2})\s*\]")
 CODE_ONLY_RE = re.compile(r"^\[\s*[A-Za-z0-9]{2}\s*\]$")
@@ -149,16 +149,21 @@ def parse_amount(text: str) -> tuple[float, float]:
         return np.nan, np.nan
     if m.group(2):  # "Over $X" / "Spouse/DC Over $X": open-ended
         return float(int(m.group(2).replace(",", "")) + 1), np.nan
-    low = int(m.group(3).replace(",", ""))
+    low = float(m.group(3).replace(",", ""))
     if low in AMOUNT_RANGES:
-        return float(low), float(AMOUNT_RANGES[low])
-    high = float(m.group(4).replace(",", "")) if m.group(4) else np.nan
-    return float(low), high
+        return low, float(AMOUNT_RANGES[int(low)])
+    if m.group(5):
+        return low, float(m.group(5).replace(",", ""))
+    if not m.group(4):  # a single figure: some filers disclose the exact amount
+        return low, low
+    return low, np.nan
 
 
 def _asset_fields(lines: list[str]) -> dict:
     owner = "SELF"
     lines = [ln for ln in lines if ln]
+    if lines:  # some filers fill the ID column ("2000000597 SP Akamai ...")
+        lines[0] = re.sub(r"^\d{5,}\s+", "", lines[0])
     # an owner code marks the start of a transaction's asset cell; anything before it is spill-over
     for i, ln in enumerate(lines):
         m = OWNER_RE.match(ln)
@@ -255,7 +260,7 @@ def parse_ptr_text(text: str) -> tuple[list[dict], dict]:
         m = TX_RE.search(ln)
         if m:
             before = ln[:m.start()].strip()
-            if before and (OWNER_RE.match(before) or (after_meta and pending)):
+            if before and (OWNER_RE.match(re.sub(r"^\d{5,}\s+", "", before)) or (after_meta and pending)):
                 # the row starts the cell (visual order); loose text since the last metadata line is a
                 # wrapped description of the previous transaction
                 pending = [before]
