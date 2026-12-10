@@ -137,6 +137,45 @@ def data_fetch_intraday(provider: str = typer.Option("tiingo_iex", help="tiingo_
     typer.echo(f"bars_intraday: {h} ({len(ds.frame):,} rows, label={ds.label}, flags={sorted(ds.provenance.flags)})")
 
 
+@data_app.command("fetch-house")
+def data_fetch_house(years: str = typer.Option("2013-2026", help="YYYY or YYYY-YYYY"),
+                     resolve: bool = typer.Option(True, help="map tickers to Sharadar security ids (needs SHARADAR_API_KEY "
+                                                            "or a stored security master)"),
+                     throttle: float = typer.Option(0.5, help="seconds between requests to the Clerk (>= 0.5)")) -> None:
+    """Download House periodic transaction reports, parse electronic ones and store congress_trades.
+
+    Prints an aggregate per-year data-quality table only (no individual transactions).
+    """
+    from quantlab.data.providers.house import HouseProvider, frame_to_markdown, quality_by_year, resolve_securities
+    from quantlab.data.security_master import SecurityMaster
+    from quantlab.data.store import DataStore
+    from quantlab.provenance import Dataset
+    a, _, b = years.partition("-")
+    yrs = list(range(int(a), int(b or a) + 1))
+    st = DataStore(get_settings().store_dir)
+    hp = HouseProvider(throttle=throttle)
+    trades, filings, diags = hp.get_congress_trades(yrs, progress=typer.echo)
+    if hp.failed:
+        typer.echo(f"WARNING: {len(hp.failed)} PDFs failed to download (stored as 'missing'; re-run to retry)")
+    t = trades.frame
+    if resolve:
+        try:
+            sec = st.load("securities").frame
+            ids = st.load("security_identifiers").frame
+        except KeyError:
+            from quantlab.data.providers.sharadar import SharadarProvider
+            m = SharadarProvider().get_security_master()
+            sec, ids = m["securities"].frame, m["security_identifiers"].frame
+        master = SecurityMaster(sec, ids[ids["id_type"] == "ticker"].reset_index(drop=True))
+        t = resolve_securities(t, master)
+        trades = Dataset(trades.name, t, trades.provenance)
+    typer.echo(f"congress_filings: {st.save('congress_filings', filings)} ({len(filings.frame)} rows)")
+    typer.echo(f"congress_trades: {st.save('congress_trades', trades)} ({len(t)} rows, label={trades.label})")
+    no_table = sum(not d["has_table"] for d in diags.values())
+    typer.echo(f"electronic reports without a recognisable transaction table: {no_table}")
+    typer.echo(frame_to_markdown(quality_by_year(filings.frame, t)))
+
+
 @data_app.command("sharadar-acceptance")
 def data_sharadar_acceptance(skip_tiingo: bool = typer.Option(False, help="skip check 4 (needs TIINGO_API_KEY)")) -> None:
     """Run the 5-point provider acceptance test against Sharadar (needs SHARADAR_API_KEY). Prints aggregates only."""

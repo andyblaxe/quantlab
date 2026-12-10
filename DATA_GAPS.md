@@ -98,3 +98,82 @@ free plan's 50 requests/hour and 1 GB/month allow ≈ 4 symbol-years per hour an
 price-path studies on liquid ETFs/mega caps (DATA_PROVIDERS.md, "Intraday"). **To close:** a
 consolidated (SIP) minute-bar source with delisted symbols — e.g. Massive/Polygon (paid), Alpaca SIP
 (paid for recent data). Sharadar has no intraday data.
+
+## G9. Congressional trades (House PTRs) — MATERIAL for disclosure-based signals
+
+_Measured 2026-12-09 on the full House Clerk archive 2013–2026 (`quantlab data fetch-house`; store
+versions `congress_trades@bf98012b…`, `congress_filings@9e972c9f…`). Senate not covered (out of scope)._
+
+**Gap.** (a) 29% of periodic transaction reports are paper scans with no text layer — their
+transactions are missing from `congress_trades` (OCR not done). (b) Trades are disclosed late, so the
+tradable signal is the filing, weeks after the trade. (c) Not every disclosed asset maps to a listed
+US security.
+
+**Per index year** (filings = PTRs in the yearly index; transactions only from electronic filings;
+"resolved" = ticker mapped to a Sharadar `security_id`; lag = filing date − trade date, calendar days,
+negative/invalid dates excluded):
+
+| year | PTR filings | electronic | scanned | transactions | % with ticker | % resolved (of ticker) | % resolved (of all) | lag median | lag p90 | % lag > 45 d | purchases | sales | exchanges |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2013 | 8 | 0 | 8 | 0 | – | – | – | – | – | – | 0 | 0 | 0 |
+| 2014 | 708 | 285 | 423 | 1,930 | 85.9 | 96.4 | 82.8 | 27 | 193 | 19.0 | 961 | 954 | 15 |
+| 2015 | 728 | 390 | 338 | 3,952 | 77.7 | 94.0 | 73.1 | 26 | 45 | 10.0 | 1,999 | 1,903 | 50 |
+| 2016 | 765 | 450 | 315 | 3,943 | 73.4 | 94.2 | 69.2 | 26 | 53 | 13.7 | 1,954 | 1,885 | 104 |
+| 2017 | 801 | 506 | 295 | 3,838 | 76.4 | 93.6 | 71.5 | 28 | 226 | 18.7 | 2,192 | 1,565 | 81 |
+| 2018 | 830 | 533 | 297 | 4,284 | 77.9 | 91.7 | 71.4 | 26 | 257 | 21.0 | 2,316 | 1,910 | 58 |
+| 2019 | 683 | 520 | 163 | 5,272 | 85.3 | 91.4 | 78.0 | 28 | 45 | 9.9 | 2,493 | 2,744 | 35 |
+| 2020 | 733 | 596 | 137 | 6,995 | 90.9 | 93.2 | 84.7 | 28 | 170 | 19.2 | 3,472 | 3,432 | 91 |
+| 2021 | 680 | 565 | 115 | 5,541 | 90.6 | 96.7 | 87.6 | 29 | 543 | 29.1 | 2,909 | 2,614 | 18 |
+| 2022 | 624 | 505 | 119 | 3,625 | 86.3 | 96.0 | 82.9 | 28 | 352 | 16.2 | 1,827 | 1,780 | 18 |
+| 2023 | 460 | 388 | 72 | 4,211 | 85.8 | 85.6 | 73.5 | 31 | 47 | 10.5 | 1,760 | 2,437 | 14 |
+| 2024 | 451 | 394 | 57 | 2,738 | 81.3 | 95.8 | 77.9 | 24 | 297 | 17.0 | 1,445 | 1,270 | 23 |
+| 2025 | 515 | 449 | 66 | 7,667 | 90.2 | 96.8 | 87.2 | 28 | 65 | 16.2 | 3,836 | 3,808 | 23 |
+| 2026 | 497 | 439 | 58 | 4,104 | 85.0 | 96.8 | 82.2 | 25 | 173 | 14.8 | 1,961 | 2,098 | 45 |
+| **all** | **8,483** | **6,020** | **2,463** | **58,100** | **84.6** | **94.0** | **79.5** | **28** | **142** | **16.8** | **29,125** | **28,400** | **575** |
+
+(2026 = filings through 2026-12-08. "Sales" includes partial sales: 7,268 of 28,400.)
+
+**Parse quality (electronic filings).** All 6,020 electronic filings had a recognisable transaction
+table and yielded transactions. In every filing the number of parsed rows equals the number of
+"date date $amount" patterns in its text (0 mismatches). 2 rows lack an amount, 0 lack asset text,
+67 have an invalid trade date or one after the filing date. Spot checks of random rows matched the
+PDFs. The text layer is rebuilt from PDFKit's per-line page coordinates: its plain reading order
+detached transaction rows from their asset cells in ~1% of rows (fixed before measuring).
+Asset-type codes (`[ST]`, `[GS]`, …) appear only from 2018; earlier rows have `asset_type = ""`.
+
+**Unresolved tickers** (6% of rows with a ticker): mostly foreign OTC symbols (5 letters ending in
+F/Y — 5.1% of tickered rows, 13.9% in 2023 from one heavy foreign-stock filer), which Sharadar does not
+cover. Resolution uses the ticker as of the trade date, then as of the filing date (filers sometimes
+write the later ticker, e.g. GOOGL for a January 2013 trade), trying BRK.B / BRK-B / BRK/B spellings.
+Rows without a ticker (15%) are mostly municipal/treasury/corporate bonds, mutual funds and private
+holdings — out of scope for a stock signal anyway.
+
+**Timestamps.** The index gives only a filing date. The PDF's HTTP `Last-Modified` (known for 100%
+of filings) shows electronic reports are posted on the filing date (98.8%; 1.1% posted after the
+next session's open). Scans are posted a median 2 days later (p90 6 days); 80% of them appear after
+the "next open after filing date". `available_at` therefore takes the later of the two. Using the
+filing date alone would have been look-ahead for most scanned filings.
+
+**Other caveats.**
+* Amendments: 658 rows are marked Amended and 55 Deleted (exclude Deleted). 451 groups of
+  content-identical transactions appear in more than one filing (re-filed reports) — deduplicate on
+  (member, ticker, trade date, type, amount, owner), keeping the earliest `available_at`.
+* Concentration: 343 members filed transactions; the top 5 account for 24% and the top 10 for 36%
+  of rows (similar for usable purchases). Results should be checked with per-member caps or
+  member-clustered standard errors.
+* Owner: SELF 48%, joint 27%, spouse 22%, dependent child 4%.
+* Amounts are ranges (mostly $1,001–$15,000), a few filers give exact amounts (`amount_low = amount_high`).
+* Filing lag is heavy-tailed: 17% of trades are disclosed more than 45 days after the trade (the
+  legal limit; late filings are common), p90 142 days.
+
+**Usable sample for a "buy on disclosure" test:** 22,520 resolved stock/ETF purchases (not Deleted),
+17,949 distinct (filing, security) events, 2,411 distinct securities, 216 members, 645–2,641 events
+per filing year (2014–2026). Median trade→filing lag for these purchases: 28 days (p90 229, 20% > 45 days).
+
+**Containment.** Signal time is `available_at` (never `tx_date`). Scanned filings are listed in
+`congress_filings` (`text_status = "scanned"`) so their share is visible per year. The sample over-
+represents members who file electronically (scans were 36–60% of filings 2014–2018, 12–19% since 2021).
+
+**To close.** OCR the 2,463 scanned filings (raw PDFs are cached under `data/raw/house/ptr/`), and
+check it against a sample transcribed by hand; add a Senate source if the owner decides the terms of
+use allow it.
