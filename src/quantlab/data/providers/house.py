@@ -92,10 +92,12 @@ TYPE_THEN_META_RE = re.compile(r"^(.*?)\s(P|S\s*\(\s*partial\s*\)|S|E)\s+((?:fil
 DATES_ONLY_RE = re.compile(r"^\d{1,2}/\d{1,2}/\d{2,4}\s+\d{1,2}/\d{1,2}/\d{2,4}\b")
 START_RE = re.compile(r"^id\s+owner\s+asset", re.I)
 STOP_PREFIXES = ("initial public offering", "investment vehicle details", "certification and signature",
-                 "i certify", "digitally signed")
+                 "i certify", "digitally signed", "asset class details")
 NOISE = {"id", "owner", "asset", "transaction", "type", "transaction type", "date", "notification",
          "date notification", "notification date", "amount", "amount cap.", "cap.", "gains >", "$200?",
          "gains > $200?", "cap. gains > $200?"}
+HEADER_WORDS = {"id", "owner", "asset", "transaction", "type", "date", "notification", "amount", "cap.",
+                "gains", ">", "$200?"}  # column-header fragments, alone or merged on one row
 NOISE_PREFIXES = ("id owner asset", "* for the complete list", "filing id #", "clerk of the house",
                   "* asset class details")
 
@@ -208,7 +210,8 @@ def parse_ptr_text(text: str) -> tuple[list[dict], dict]:
     discarded: list[str] = []
     held_status: str | None = None
     held_type: str | None = None
-    awaiting_code = False  # last record was emitted without an asset-type code
+    cell_open = False  # the last record's asset cell may continue on the following lines
+    after_meta = False  # pending text started after a metadata line (likely a wrapped description)
     started = False
     i = 0
     while i < len(lines):
@@ -222,7 +225,7 @@ def parse_ptr_text(text: str) -> tuple[list[dict], dict]:
             continue
         if low.startswith(STOP_PREFIXES) or low == "comments" or SKELETON_RE.match(raw):
             break
-        if low in NOISE or low.startswith(NOISE_PREFIXES) or re.match(r"^page \d+ of \d+$", low):
+        if low in NOISE or set(low.split()) <= HEADER_WORDS or low.startswith(NOISE_PREFIXES) or re.match(r"^page \d+ of \d+$", low):
             continue
         split = TYPE_THEN_META_RE.match(raw)
         if split and not TX_RE.search(ln):
@@ -235,9 +238,11 @@ def parse_ptr_text(text: str) -> tuple[list[dict], dict]:
         meta = META_RE.match(raw)
         if meta and not TX_RE.search(ln):
             label = (meta.group(1) or "").lower().replace(" ", "")
-            value = _norm(meta.group(2))
+            value = _norm(meta.group(2)).capitalize()
             is_status = label == "filingstatus" or (not label and raw.strip()[:1].upper() == "F"
-                                                    and value.lower() in ("new", "amended", "amendment"))
+                                                    and value.lower() in ("new", "amended", "amendment", "deleted"))
+            cell_open = False
+            after_meta = True
             dropped = bool(pending) and not _complete(pending)
             if dropped:
                 discarded, pending = pending, []
@@ -250,18 +255,31 @@ def parse_ptr_text(text: str) -> tuple[list[dict], dict]:
         m = TX_RE.search(ln)
         if m:
             before = ln[:m.start()].strip()
-            if before:
+            if before and (OWNER_RE.match(before) or (after_meta and pending)):
+                # the row starts the cell (visual order); loose text since the last metadata line is a
+                # wrapped description of the previous transaction
+                pending = [before]
+            elif before:
                 pending.append(before)
             asset_lines = pending or discarded
             fields = _asset_fields(asset_lines)
             amount = m.group(4)
-            if not AMOUNT_RE.search(amount or ""):
-                # the amount cell can come a few lines later in the extracted text
+            if not re.search(r"\$\s*[\d,]+", amount or ""):
+                # the amount cell (or its dollar figure, after "Spouse/DC over") can come a few lines later
                 for j in range(i, min(i + 4, len(lines))):
                     nxt = _norm(lines[j])
                     if nxt.startswith("$") or nxt.lower().startswith(("over", "spouse/dc")):
-                        amount = nxt
+                        amount = f"{amount} {nxt}".strip()
                         del lines[j]
+                        break
+                    dollars = re.search(r"\$\s*[\d,]+", nxt)
+                    if dollars and (amount or "").strip().lower().endswith("over"):
+                        amount = f"{amount} {dollars.group(0)}"
+                        rest = _norm(nxt[:dollars.start()] + nxt[dollars.end():])
+                        if rest:
+                            lines[j] = rest
+                        else:
+                            del lines[j]
                         break
             lo, hi = parse_amount(amount)
             tx_type = re.sub(r"\s+", "", m.group(1).upper())
@@ -271,25 +289,32 @@ def parse_ptr_text(text: str) -> tuple[list[dict], dict]:
             rows.append(row)
             diag["no_amount"] += int(np.isnan(lo))
             diag["bad_date"] += int(pd.isna(row["tx_date"]))
-            diag["no_asset"] += int(not fields["asset_name"])
-            awaiting_code = not fields["asset_type"]
-            pending, discarded, held_status, held_type = [], [], None, None
+            cell_open = True
+            pending, discarded, held_status, held_type, after_meta = [], [], None, None, False
             continue
         if AMOUNT_TAIL_RE.match(ln):
             if rows and np.isnan(rows[-1]["amount_high"]) and not np.isnan(rows[-1]["amount_low"]):
                 rows[-1]["amount_high"] = parse_amount(ln.lstrip("- "))[0]
             continue
-        if (CODE_ONLY_RE.match(ln) or CELL_TAIL_RE.match(ln)) and awaiting_code and not pending and rows:
+        tail = re.search(r"\s+-?\s*\$\s*[\d,]+\s*$", ln)  # amount's upper bound on the same row
+        if tail:
+            ln = ln[:tail.start()].strip()
+            if rows and np.isnan(rows[-1]["amount_high"]) and not np.isnan(rows[-1]["amount_low"]):
+                rows[-1]["amount_high"] = parse_amount(tail.group(0).strip().lstrip("- "))[0]
+        # in visual order a multi-line asset cell continues below its transaction row
+        if cell_open and not pending and rows and (CODE_ONLY_RE.match(ln) or CELL_TAIL_RE.match(ln)
+                                                   or not _complete(rows[-1]["_lines"])):
             last = rows[-1]
             last["_lines"] = last["_lines"] + [ln]
             fields = _asset_fields(last["_lines"])
-            last.update({k: v for k, v in fields.items() if k != "owner"})
-            awaiting_code = False
+            last.update(fields)
             continue
+        cell_open = False
         pending.append(ln)
     for r in rows:
         r.pop("_lines", None)
     diag["transactions"] = len(rows)
+    diag["no_asset"] = sum(not r["asset_name"] for r in rows)
     return rows, diag
 
 
@@ -299,7 +324,8 @@ def available_at(filing_date: pd.Series, posted_at: pd.Series | None = None) -> 
     cal = get_calendar()
     fd = pd.to_datetime(filing_date)
     days = pd.DatetimeIndex(fd.dropna().unique())
-    opens = {d: cal.session_open(cal.next_session(d)) for d in days}
+    # first session strictly after the filing date (the date itself may be a weekend or holiday)
+    opens = {d: cal.session_open(cal.sessions(d + pd.Timedelta(days=1), d + pd.Timedelta(days=10))[0]) for d in days}
     out = pd.Series([opens.get(d, pd.NaT) for d in fd], index=fd.index, dtype="datetime64[ns, UTC]")
     if posted_at is not None:
         p = pd.to_datetime(posted_at, utc=True)
@@ -356,30 +382,35 @@ def ticker_variants(ticker: str) -> list[str]:
 def resolve_securities(trades: pd.DataFrame, master: SecurityMaster) -> pd.DataFrame:
     """Add ``security_id`` and ``resolve_status`` using the master as of the trade date.
 
-    The trade date (falling back to the filing date) only decides *which* company the filer meant —
-    identity, not timing. Status: resolved | no_ticker | unknown | ambiguous.
+    The trade date only decides *which* company the filer meant — identity, not timing. When the
+    ticker did not exist on the trade date, the filing date is tried (filers sometimes write the
+    ticker current when they file, e.g. GOOGL for a January 2013 trade). Status: resolved |
+    no_ticker | unknown | ambiguous.
     """
     t = trades.copy()
     as_of = t["tx_date"].where(t["tx_date"].notna() & (t["tx_date"] <= t["filing_date"]), t["filing_date"])
-    cache: dict[tuple[str, pd.Timestamp], tuple[str | None, str]] = {}
+    cache: dict[tuple, tuple[str | None, str]] = {}
     sids, status = [], []
-    for tk, d in zip(t["ticker"], as_of):
+    for tk, d, fd in zip(t["ticker"], as_of, t["filing_date"]):
         if tk is None or (isinstance(tk, float) and np.isnan(tk)) or tk == "":
             sids.append(None)
             status.append("no_ticker")
             continue
-        key = (tk, d)
+        key = (tk, d, fd)
         if key not in cache:
             res: tuple[str | None, str] = (None, "unknown")
-            for v in ticker_variants(tk):
-                try:
-                    res = (master.resolve(v, d), "resolved")
+            for day in dict.fromkeys(x for x in (d, fd) if pd.notna(x)):
+                for v in ticker_variants(tk):
+                    try:
+                        res = (master.resolve(v, day), "resolved")
+                        break
+                    except AmbiguousIdentifier:
+                        res = (None, "ambiguous")
+                        break
+                    except UnknownIdentifier:
+                        continue
+                if res[1] != "unknown":
                     break
-                except AmbiguousIdentifier:
-                    res = (None, "ambiguous")
-                    break
-                except UnknownIdentifier:
-                    continue
             cache[key] = res
         sids.append(cache[key][0])
         status.append(cache[key][1])
@@ -413,6 +444,9 @@ def quality_by_year(filings: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFrame
             "pct_listed_type": round(100 * len(listed) / len(x), 1) if len(x) else np.nan,
             "pct_resolved_of_ticker": (round(100 * (res[with_tk] == "resolved").mean(), 1)
                                        if res is not None and with_tk.any() else np.nan),
+            "pct_unresolved_otc_of_ticker": (round(100 * (res[with_tk] != "resolved").mean() * x.loc[with_tk & (res != "resolved"),
+                                         "ticker"].str.fullmatch(r"[A-Z]{4}[FY]").mean(), 1)
+                                         if res is not None and with_tk.any() and (with_tk & (res != "resolved")).any() else 0.0),
             "pct_resolved_of_all": (round(100 * (res == "resolved").mean(), 1)
                                     if res is not None and len(x) else np.nan),
             "lag_median_d": float(lag_ok.median()) if len(lag_ok) else np.nan,
@@ -423,6 +457,8 @@ def quality_by_year(filings: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFrame
             "sales": int(x["tx_type"].isin(["S", "S_PARTIAL"]).sum()),
             "exchanges": int((x["tx_type"] == "E").sum()),
             "no_amount": int(x["amount_low"].isna().sum()),
+            "no_asset_text": int((x["asset_name"].fillna("") == "").sum()),
+            "amended_or_deleted": int(x["filing_status"].isin(["Amended", "Deleted"]).sum()),
         }
 
     out = {int(y): row(f, t[t["year"] == y]) for y, f in filings.groupby("year")}
@@ -431,45 +467,88 @@ def quality_by_year(filings: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFrame
 
 
 # --- text extraction backends -----------------------------------------------------------------------
+TEXT_SUFFIX = ".layout.txt"  # cache name; bump when the extraction changes so old caches are ignored
+
+# PDFKit's plain ``string`` reading order sometimes detaches runs of transaction lines from their
+# asset cells. Its per-line selections carry page coordinates, so each line is written as
+# "page<TAB>y<TAB>x<TAB>text" and :func:`layout_text` rebuilds the table's visual row order.
 _JXA = r"""
 ObjC.import('PDFKit');
 function run(argv) {
   for (var i = 0; i + 1 < argv.length; i += 2) {
+    var out = [];
     var doc = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[i]));
-    var s = (doc.isNil() || doc.string.isNil()) ? $('') : doc.string;
-    s.writeToFileAtomicallyEncodingError(argv[i + 1], true, $.NSUTF8StringEncoding, null);
+    if (!doc.isNil()) {
+      for (var p = 0; p < doc.pageCount; p++) {
+        var page = doc.pageAtIndex(p);
+        var sel = page.selectionForRect(page.boundsForBox(0));
+        if (sel.isNil()) continue;
+        var lines = sel.selectionsByLine;
+        for (var j = 0; j < lines.count; j++) {
+          var l = lines.objectAtIndex(j);
+          var b = l.boundsForPage(page);
+          var t = l.string.isNil() ? "" : ObjC.unwrap(l.string);
+          out.push(p + "\t" + b.origin.y.toFixed(1) + "\t" + b.origin.x.toFixed(1) + "\t" + t.replace(/[\t\r\n]+/g, " "));
+        }
+      }
+    }
+    $(out.join("\n")).writeToFileAtomicallyEncodingError(argv[i + 1], true, $.NSUTF8StringEncoding, null);
   }
   return "";
 }
 """
 
 
+def layout_text(tsv: str, y_tol: float = 2.0) -> str:
+    """'page, y, x, text' lines → text in visual order: top to bottom, fragments on one row joined
+    left to right. (PDF y grows upwards.)"""
+    recs = []
+    for ln in (tsv or "").splitlines():
+        parts = ln.split("\t", 3)
+        if len(parts) == 4 and parts[3].strip():
+            try:
+                recs.append((int(parts[0]), float(parts[1]), float(parts[2]), parts[3].strip()))
+            except ValueError:
+                continue
+    recs.sort(key=lambda r: (r[0], -r[1], r[2]))
+    rows: list[list[tuple]] = []
+    for r in recs:
+        if rows and rows[-1][0][0] == r[0] and abs(rows[-1][0][1] - r[1]) <= y_tol:
+            rows[-1].append(r)
+        else:
+            rows.append([r])
+    return "\n".join(" ".join(t for *_, t in sorted(row, key=lambda r: r[2])) for row in rows)
+
+
 def extract_texts(pairs: list[tuple[Path, Path]]) -> None:
-    """Write the text layer of each PDF to its paired .txt path (pypdf, else macOS PDFKit)."""
+    """Write the text layer of each PDF, in visual row order, to its paired text path.
+
+    macOS PDFKit (positions → :func:`layout_text`) is preferred: the parser was validated on it.
+    Elsewhere ``pypdf`` is used if installed (content-stream order; re-check data quality).
+    """
     if not pairs:
+        return
+    if sys.platform == "darwin" and shutil.which("osascript"):
+        for k in range(0, len(pairs), 100):
+            chunk = pairs[k:k + 100]
+            tmp = [txt.with_suffix(".tsv") for _, txt in chunk]
+            args = [str(a) for (pdf, _), t in zip(chunk, tmp) for a in (pdf.resolve(), t.resolve())]
+            subprocess.run(["osascript", "-l", "JavaScript", "-e", _JXA, *args], check=True,
+                           capture_output=True, timeout=1800)
+            for (_, txt), t in zip(chunk, tmp):
+                txt.write_text(layout_text(t.read_text() if t.exists() else ""))
+                t.unlink(missing_ok=True)
         return
     try:
         import pypdf  # type: ignore
-    except ImportError:
-        pypdf = None
-    if pypdf is not None:
-        for pdf, txt in pairs:
-            try:
-                reader = pypdf.PdfReader(str(pdf))
-                text = "\n".join(p.extract_text() or "" for p in reader.pages)
-            except Exception:  # unreadable PDF → treated as having no text layer
-                text = ""
-            txt.write_text(text)
-        return
-    if sys.platform != "darwin" or shutil.which("osascript") is None:
-        raise ProviderNotConfigured("PDF text extraction needs `pypdf` (pip install pypdf) or macOS PDFKit")
-    for k in range(0, len(pairs), 100):
-        args = [str(a) for pdf, txt in pairs[k:k + 100] for a in (pdf.resolve(), txt.resolve())]
-        subprocess.run(["osascript", "-l", "JavaScript", "-e", _JXA, *args], check=True,
-                       capture_output=True, timeout=1800)
-        for _, txt in pairs[k:k + 100]:
-            if not txt.exists():
-                txt.write_text("")
+    except ImportError as e:
+        raise ProviderNotConfigured("PDF text extraction needs macOS PDFKit or `pypdf` (pip install pypdf)") from e
+    for pdf, txt in pairs:
+        try:
+            text = "\n".join(pg.extract_text() or "" for pg in pypdf.PdfReader(str(pdf)).pages)
+        except Exception:  # unreadable PDF → treated as having no text layer
+            text = ""
+        txt.write_text(text)
 
 
 # --- provider ------------------------------------------------------------------------------------------
@@ -486,12 +565,13 @@ class HouseProvider(DataProvider):
         self.throttle = throttle
         self._client = client
         self._last = 0.0
+        self.failed: list[str] = []  # documents whose download failed in this run (reported as missing)
 
     def _get(self, url: str) -> httpx.Response:
         client = self._client or httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=60.0,
                                               follow_redirects=True)
         self._client = client
-        for attempt in range(4):
+        for attempt in range(6):
             wait = self.throttle - (time.monotonic() - self._last)
             if wait > 0:
                 time.sleep(wait)
@@ -499,7 +579,7 @@ class HouseProvider(DataProvider):
                 r = client.get(url)
             except httpx.HTTPError:  # pragma: no cover - network
                 self._last = time.monotonic()
-                time.sleep(2 ** attempt)
+                time.sleep(2 ** (attempt + 1))
                 continue
             self._last = time.monotonic()
             if r.status_code == 429 or r.status_code >= 500:  # pragma: no cover - network
@@ -526,7 +606,11 @@ class HouseProvider(DataProvider):
         if meta_path.exists():
             meta = json.loads(meta_path.read_text())
         else:
-            r = self._get(PTR_URL.format(year=year, doc_id=doc_id))
+            try:
+                r = self._get(PTR_URL.format(year=year, doc_id=doc_id))
+            except RuntimeError:  # pragma: no cover - network; not cached, so the next run retries
+                self.failed.append(doc_id)
+                return None, pd.NaT
             d.mkdir(parents=True, exist_ok=True)
             ok = r.status_code == 200 and r.content[:5] == b"%PDF-"
             if ok:
@@ -551,14 +635,14 @@ class HouseProvider(DataProvider):
             if progress and (n + 1) % 100 == 0:
                 progress(f"{n + 1}/{len(filings)} PDFs")
         filings["posted_at"] = pd.Series(posted, index=filings.index, dtype="datetime64[ns, UTC]")
-        todo = [(p, p.with_suffix(".txt")) for p in paths.values() if p is not None and not p.with_suffix(".txt").exists()]
+        todo = [(p, p.with_suffix(TEXT_SUFFIX)) for p in paths.values() if p is not None and not p.with_suffix(TEXT_SUFFIX).exists()]
         extract_texts(todo)
         parsed: dict[str, tuple[str, list[dict]]] = {}
         diags: dict[str, dict] = {}
         for doc_id, p in paths.items():
             if p is None:
                 continue
-            text = p.with_suffix(".txt").read_text()
+            text = p.with_suffix(TEXT_SUFFIX).read_text()
             if classify_text(text) == "scanned":
                 parsed[doc_id] = ("scanned", [])
                 continue

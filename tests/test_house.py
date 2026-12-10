@@ -237,6 +237,8 @@ def test_available_at_is_next_open_after_filing_or_later_posting():
     assert a[2] == cal.session_open(D("2020-03-23"))  # Friday filing → Monday open
     assert a[3] == cal.session_open(D("2020-07-20"))
     assert (a > fd.dt.tz_localize("UTC")).all()  # never on the filing date itself
+    sat = available_at(pd.Series([D("2014-07-26"), D("2020-12-24")]))  # Saturday; day before a holiday
+    assert sat.tolist() == [cal.session_open(D("2014-07-28")), cal.session_open(D("2020-12-28"))]
 
 
 def _frames():
@@ -343,7 +345,7 @@ def test_provider_refuses_impolite_throttle(tmp_path):
 def test_type_letter_printed_before_metadata_and_dates_later():
     text = HEADER + """JT Decatur ala City Brd Ed spl Tax sch Wts P FIlINg sTaTus: New
 07/3/2014 07/3/2014 $15,001 - $50,000
-georgia St Rd & Twy au 5.0% 06/01/18 S FILINg STaTUS: Amended
+georgia St Rd & Twy au 5.0% 06/01/18 S FILINg STaTUS: amended
 SUBHoLdINg oF: Brokerage 5000
 11/13/2014 12/8/2014 $15,001 - $50,000
 Illinois St Unemploy 5.0% 6/15/17 P 11/25/2014 12/8/2014 $100,001 - $250,000
@@ -356,3 +358,41 @@ FILINg STaTUS: New
     assert df["tx_date"].tolist() == [D("2014-07-03"), D("2014-11-13"), D("2014-11-25")]
     assert df["filing_status"].tolist() == ["New", "Amended", "New"]
     assert df["owner"].tolist() == ["JT", "SELF", "SELF"]
+
+
+def test_resolution_falls_back_to_the_filing_date_ticker():
+    t = pd.DataFrame({"ticker": ["GOOGL", "GOOGL", "ZZZZF"], "tx_date": [D("2015-09-21")] * 3,
+                      "filing_date": [D("2015-10-20"), D("2015-09-30"), D("2015-10-20")]})
+    r = resolve_securities(t, _master())
+    # GOOGL only existed from 2015-10-05: the filer wrote the ticker current at filing
+    assert r["resolve_status"].tolist() == ["resolved", "unknown", "unknown"]
+    assert r.loc[0, "security_id"] == "S:GOOGL"
+
+
+def test_visual_order_layout_and_wrapped_amounts():
+    """Text rebuilt from page coordinates: the transaction shares a row with the cell's first line."""
+    from quantlab.data.providers.house import layout_text
+    tsv = "\n".join([
+        "0\t700.0\t25.0\tID Owner Asset Transaction", "0\t700.0\t327.0\tDate Notification",
+        "0\t688.0\t262.0\tType", "0\t688.0\t383.0\tDate Gains >",
+        "0\t650.0\t65.0\tSP", "0\t650.0\t104.0\tAdvanced Drainage Systems, Inc.",
+        "0\t650.0\t262.0\tP 06/17/2025 08/13/2025 $1,001 - $15,000", "0\t640.0\t104.0\tCommon Stock (WMS) [ST]",
+        "0\t623.0\t104.0\tF\x00\x00\x00\x00\x00 S\x00\x00\x00\x00\x00: New",
+        "0\t590.0\t65.0\tSP", "0\t590.0\t104.0\tBlue Water Investors LLC",
+        "0\t590.0\t262.0\tS 05/04/2018 05/31/2018 Spouse/DC over", "0\t580.0\t104.0\t[OL] $1,000,000",
+        "0\t563.0\t104.0\tF\x00\x00\x00\x00\x00 S\x00\x00\x00\x00\x00: New",
+        "0\t556.0\t104.0\tD\x00\x00\x00\x00\x00: Shares were exchanged in the merger for shares of",
+        "0\t548.0\t104.0\tMedtronic plc (NYSE: MDT).",
+        "0\t540.0\t104.0\tApple Inc. (AAPL) [ST]", "0\t540.0\t262.0\tS (partial) 07/10/2025 08/13/2025 $15,001 -",
+        "0\t530.0\t262.0\t$50,000",
+    ])
+    text = layout_text(tsv)
+    assert text.splitlines()[2] == "SP Advanced Drainage Systems, Inc. P 06/17/2025 08/13/2025 $1,001 - $15,000"
+    df, diag = _rows(text)
+    assert df["ticker"].fillna("-").tolist() == ["WMS", "-", "AAPL"]
+    assert df.loc[0, "asset_name"] == "Advanced Drainage Systems, Inc. Common Stock (WMS)"
+    assert df.loc[1, "amount_low"] == 1_000_001 and np.isnan(df.loc[1, "amount_high"])
+    assert df.loc[1, "asset_type"] == "OL" and df.loc[1, "asset_name"] == "Blue Water Investors LLC"
+    assert (df.loc[2, "amount_low"], df.loc[2, "amount_high"]) == (15001.0, 50000.0)
+    assert df.loc[2, "asset_name"] == "Apple Inc. (AAPL)"  # the wrapped description is not glued on
+    assert diag["no_asset"] == diag["no_amount"] == 0

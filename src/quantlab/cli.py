@@ -106,7 +106,10 @@ def data_fetch_house(years: str = typer.Option("2013-2026", help="YYYY or YYYY-Y
     a, _, b = years.partition("-")
     yrs = list(range(int(a), int(b or a) + 1))
     st = DataStore(get_settings().store_dir)
-    trades, filings, diags = HouseProvider(throttle=throttle).get_congress_trades(yrs, progress=typer.echo)
+    hp = HouseProvider(throttle=throttle)
+    trades, filings, diags = hp.get_congress_trades(yrs, progress=typer.echo)
+    if hp.failed:
+        typer.echo(f"WARNING: {len(hp.failed)} PDFs failed to download (stored as 'missing'; re-run to retry)")
     t = trades.frame
     if resolve:
         try:
