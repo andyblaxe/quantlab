@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     sharadar_api_key: SecretStr | None = Field(default=None, alias="SHARADAR_API_KEY")
     orats_api_key: SecretStr | None = Field(default=None, alias="ORATS_API_KEY")
     polygon_api_key: SecretStr | None = Field(default=None, alias="POLYGON_API_KEY")
+    alpaca_api_key_id: SecretStr | None = Field(default=None, alias="ALPACA_API_KEY_ID")
+    alpaca_api_secret_key: SecretStr | None = Field(default=None, alias="ALPACA_API_SECRET_KEY")
     norgate_export_dir: Path | None = Field(default=None, alias="NORGATE_EXPORT_DIR")
 
     bar_publication_delay_min: int = Field(default=15, alias="QUANTLAB_BAR_PUBLICATION_DELAY_MIN")
@@ -34,7 +36,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "fred_api_key", "tiingo_api_key", "edgar_user_agent", "sharadar_api_key", "orats_api_key",
-        "polygon_api_key", "norgate_export_dir", "live_safety_review_file", mode="before",
+        "polygon_api_key", "alpaca_api_key_id", "alpaca_api_secret_key", "norgate_export_dir", "live_safety_review_file", mode="before",
     )
     @classmethod
     def _blank_is_unset(cls, v: object) -> object:

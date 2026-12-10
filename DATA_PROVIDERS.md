@@ -173,3 +173,54 @@ A new vendor is one class implementing `DataProvider` (`data/providers/base.py`)
 The panel's columns are security ids, so features, strategies, backtests, statistics, the catalog
 gate and the reports are unchanged. Only display code maps ids back to the ticker valid on each date
 (`SecurityMaster.attribute`).
+
+## Intraday (minute bars) — free sources (2026-12-09)
+
+### Tiingo IEX — `data/providers/tiingo_iex.py` (`TiingoIEXProvider`), key `TIINGO_API_KEY`
+
+`quantlab data fetch-intraday --provider tiingo_iex --symbols SPY,AAPL --start 2017-01-01 --end 2017-12-31`
+saves `bars_intraday` (bar start/end in UTC, OHLCV, `session`, `regular_session`, `available_at` =
+bar end, `source`). Regular-session bars only by default (09:30–16:00 ET from the XNYS calendar, so
+13:00 ET early closes are honoured); `--all-sessions` keeps the extended-hours bars, flagged.
+
+**Measured with real calls (free key, SPY/AAPL/CELG/TWX plus the pilot below):**
+
+| Item | Finding |
+|---|---|
+| History depth | first minute bar **2016-12-12** (SPY and AAPL); earlier ranges return an empty list. ~10 years. |
+| Rows per request | hard cap **10,000**; a longer range silently returns only the **most recent** 10,000 rows (the start is dropped). The adapter requests one calendar month at a time and splits any response that hits the cap. |
+| Requests per symbol-year | **12** (one per month; ≥ 10 is the floor: 252 × 390 = 98,280 rows). Full depth for one symbol ≈ 121 requests. |
+| Bandwidth | ≈ 0.55 MB per month-request for 2016–2019 months, ≈ 0.93 MB for 2026 months (pilot: 72.3 MB / 78 requests) ⇒ ≈ 7–11 MB per symbol-year. |
+| Free-plan limits (tiingo.com/about/pricing) | 50 requests/hour, 1,000/day, 500 unique symbols/month, 1 GB/month. ⇒ ≈ 4 symbol-years per hour, ≈ 80 per day, ≈ 90–140 per month (bandwidth-bound). Full 10-year depth for 13 symbols ≈ 1,570 requests ≈ 33 h at 48/h and ≈ 1 GB — about one month's free bandwidth. |
+| Rate-limit behaviour | No quota headers are returned. No 429 or limit message was seen at ≤ 48 requests/hour (the limit was not probed deliberately). The adapter throttles (default 75 s/request), has a per-run request budget (default 45), caches every completed month under `data/raw/tiingo_iex/` so reruns resume for free, and stops on HTTP 429 or a limit message. |
+| Bar labels | bar **start** (normal day: 390 bars, 09:30 … 15:59 ET). |
+| Gaps | minutes are **filled**: liquid names have 390/390 bars every session even when IEX printed nothing; such bars have volume 0 and carry a price (AAPL Dec 2016: 32% zero-volume bars; 2026 pilot: ≤ 1.3% per symbol). Missing sessions/minutes are rare (pilot: 0 missing sessions, 2 missing minutes in 1,651 symbol-sessions). |
+| Prices | IEX prices, not consolidated trades; a third (2016–19) to about half (2026 pilot) of closes are half-cent values, so many bars look quote-derived (inference). No opening/closing auction prints: the 09:30 bar is not the official open, the 15:59 bar is not the official close. Unadjusted. |
+| Volume | **IEX-only** — a low single-digit percentage of consolidated volume, and the share drifts with IEX's market share. Flag `PARTIAL_VOLUME` on every dataset. |
+| Delisted names | Some old tickers still resolve (CELG, delisted 2019-11, full minute bars for 2019-06; TWX, delisted 2018-06, prices for 2018-03 but **every bar volume 0**), but there is no delisted master, no PIT universe and reused tickers resolve to today's issuer. Treat as **no survivorship-free coverage** (`SURVIVORSHIP_RISK`). |
+
+**Pilot (2026-12-09, stored as `bars_intraday` / `pilot_iex_2026H2`, hash `73f85994886a`):** SPY, QQQ, IWM,
+AAPL, MSFT, NVDA, AMZN, GOOGL, META, JPM, XOM, JNJ, V; 2026-06-01 → 2026-11-30 (127 sessions incl. the
+2026-11-27 half day); 641,548 regular-session bars; 0 missing sessions; 390 bars per session (210 on the
+half day) for every symbol except one XOM session short by 2 minutes; validation OK (only warning:
+1,417 zero-volume bars). 78 requests at one per 90 s, 72.3 MB, no rate-limit response. The pilot is
+deliberately short: full depth (from 2016-12-12) for these 13 symbols needs ≈ 1,500 more requests —
+rerun the same command with an earlier `--start` on later days; cached months cost nothing.
+
+**Fit for:** price-path studies on liquid ETFs and mega caps from 2017 — intraday momentum / opening
+range, overnight-vs-intraday return splits, time-of-day effects, and execution-timing checks for daily
+strategies (e.g. the price at 15:45 instead of the official close). Use daily Sharadar bars for official
+open/close and corporate actions.
+
+**Not fit for:** anything volume-based (volume signals, VWAP benchmarks, participation limits, market
+impact), microstructure/spread work (no quotes or trades), auction strategies, small/illiquid names
+(filled zero-volume bars mean stale prices), cross-sectional single-stock universes (survivorship), and
+anything before 2017. Results from it should carry the PARTIAL_VOLUME and SURVIVORSHIP_RISK flags.
+
+### Alpaca — `data/providers/alpaca.py` (`AlpacaProvider`), keys `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`
+
+Bars endpoint (`/v2/stocks/{symbol}/bars`, `timeframe=1Min`, `feed=iex`, `adjustment=raw`, paging by
+`next_page_token`) implemented and unit-tested with mocked HTTP; **never run live**. It needs an Alpaca
+account, which the owner must create themselves; without keys it raises `ProviderNotConfigured`. The
+IEX feed has the same IEX-only volume caveat; its advertised advantages (unverified here) are a higher
+request rate than Tiingo's free plan.

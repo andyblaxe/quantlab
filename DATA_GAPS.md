@@ -87,3 +87,14 @@ Unchanged from PLAN.md §11. Model-priced chains are SIMULATED and never evidenc
 
 EDGAR acceptance time can trail the wire release by minutes to hours; day 0 may be one session late
 (never early). Event windows should start at day −1.
+
+## G8. Intraday data is IEX-only and survivorship-biased — MATERIAL for intraday research
+
+_Added 2026-12-09._ The free minute bars (Tiingo IEX, `quantlab data fetch-intraday`; Alpaca IEX stub)
+start 2016-12-12, carry **IEX-only volume** (a few percent of consolidated volume) and IEX prices (no
+auction prints; empty minutes are filled with zero-volume bars), and have no delisted universe. The
+free plan's 50 requests/hour and 1 GB/month allow ≈ 4 symbol-years per hour and ≈ 90–140 per month.
+**Containment:** every dataset carries `PARTIAL_VOLUME` and `SURVIVORSHIP_RISK`; use it only for
+price-path studies on liquid ETFs/mega caps (DATA_PROVIDERS.md, "Intraday"). **To close:** a
+consolidated (SIP) minute-bar source with delisted symbols — e.g. Massive/Polygon (paid), Alpaca SIP
+(paid for recent data). Sharadar has no intraday data.

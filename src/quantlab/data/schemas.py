@@ -93,8 +93,11 @@ BARS_INTRADAY = TableSchema(
         "available_at": "ts",
         "source": "str",
     },
+    optional={"session": "date",  # XNYS session the bar belongs to (NaT outside trading days)
+              "regular_session": "bool",  # inside [session open, session close) — half days honoured
+              "vwap": "float", "trades": "int"},
     key=("symbol", "bar_start"),
-    description="Unadjusted intraday bars. available_at >= bar_end.",
+    description="Unadjusted intraday bars labelled by bar start (UTC). available_at >= bar_end.",
 )
 
 CORPORATE_ACTIONS = TableSchema(
