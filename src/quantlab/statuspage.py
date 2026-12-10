@@ -411,8 +411,9 @@ def render(d: dict) -> str:
                + "<div class='arrow'>›</div>".join(f"<div class='fstep'><b>{n}</b><span>{_esc(t)}</span></div>" for n, t in steps)
                + "</div><p class='sub' style='margin:10px 0 0'>Every idea is written down with its pass rules before any "
                  "result is seen. It must pass on 2002-2012 data, then again on 2013-2018. The 2019+ data stays sealed and is "
-                 "opened once, only for an idea that passes both. Passed first check includes H-000007, a measurement "
-                 "(not a strategy), and H-000004, which then failed.</p></div>")
+                 "opened once, only for an idea that passes both. Passed first check: " +
+                 ", ".join(r["id"] for r in strat if r["passed_screen"]) + " (H-000007 is a measurement, not a "
+                 "strategy).</p></div>")
 
     # ---- why each new line of work was chosen (newest first) ----
     def _group_state(rng: str) -> str:
