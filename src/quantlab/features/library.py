@@ -273,6 +273,21 @@ def _earn_z(vol_n):
     return f
 
 
+@feature_family("congress_buys", defaults={"n": 21, "large": 0}, lookback=lambda q: q["n"], category="events",
+                inputs=("congress_buy", "congress_buy_large"),
+                description="House members' purchase disclosures of the stock made public in the last n sessions "
+                            "(panel['congress_buy'], or panel['congress_buy_large'] for ranges starting at "
+                            "$15,001+ when large=1), counted on the first session whose close follows the "
+                            "filing's availability — never the trade date.")
+def _congress_buys(n, large):
+    def f(p):
+        key = "congress_buy_large" if int(large) else "congress_buy"
+        if key not in p:
+            raise KeyError(f"congress_buys needs panel[{key!r}] (load us_pit data with congress_trades stored)")
+        return p[key].reindex_like(p["close"]).fillna(0.0).rolling(int(n), min_periods=1).sum()
+    return f
+
+
 # ---------------------------------------------------------------------------------------------
 # Size and lottery features
 # ---------------------------------------------------------------------------------------------

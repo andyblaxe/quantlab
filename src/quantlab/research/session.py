@@ -122,6 +122,35 @@ def earnings_reaction_panel(events: pd.DataFrame, index: pd.DatetimeIndex, colum
     return pd.DataFrame(arr, index=index, columns=columns)
 
 
+def congress_purchase_panel(trades: pd.DataFrame, index: pd.DatetimeIndex, columns: pd.Index,
+                            min_amount: float = 0.0) -> pd.DataFrame:
+    """Number of House purchase disclosures per security on the session they became public: the
+    first session whose close is after ``available_at`` (filing/posting time; never the trade date).
+
+    Purchases only (``tx_type == "P"``), resolved securities, Deleted filings excluded. Re-filed
+    duplicates — same (member, security, trade date, amount range, owner) — count once, at the
+    earliest ``available_at``. ``min_amount`` keeps disclosures whose range starts at or above it.
+    """
+    from quantlab.calendar import get_calendar
+
+    import numpy as np
+
+    t = trades[(trades["tx_type"] == "P") & trades["security_id"].notna()]
+    if "filing_status" in t:
+        t = t[t["filing_status"] != "Deleted"]
+    t = t[t["amount_low"].fillna(0) >= min_amount]
+    t = (t.sort_values("available_at")
+          .drop_duplicates(["member", "security_id", "tx_date", "amount_low", "amount_high", "owner"]))
+    t = t[t["security_id"].isin(columns)]
+    arr = np.zeros((len(index), len(columns)), dtype="float32")
+    if len(t):
+        closes = get_calendar().session_closes(index)
+        pos = closes.searchsorted(pd.DatetimeIndex(t["available_at"]).tz_convert("UTC"), side="right")
+        ok = pos < len(index)
+        np.add.at(arr, (pos[ok], columns.get_indexer(t["security_id"][ok])), 1.0)
+    return pd.DataFrame(arr, index=index, columns=columns)
+
+
 def sp500_pit_data(settings: Settings | None = None) -> ResearchData:
     """Survivorship-free S&P 500 research data (Sharadar, accepted 5/5 on 2026-12-08).
 
@@ -210,6 +239,14 @@ def us_pit_data(settings: Settings | None = None, start: str | None = None, end:
     data.dataset_hashes.update(stored)  # the stored datasets (a window of them was loaded)
     data.dataset_hashes["window"] = f"{start or 'all'}..{end or 'all'}"
     data.benchmarks = {"IWM": vid.loc[vid["value"] == "IWM", "security_id"].iloc[0]}
+    try:
+        congress = st.load("congress_trades")
+    except KeyError:
+        congress = None
+    if congress is not None:  # House disclosures (2014-): purchase counts on the session made public
+        data.panel["congress_buy"] = congress_purchase_panel(congress.frame, idx, cols)
+        data.panel["congress_buy_large"] = congress_purchase_panel(congress.frame, idx, cols, min_amount=15_001.0)
+        data.dataset_hashes["congress_trades"] = congress.content_hash
     data.quality_issues = forced_validation_errors(st, [("bars_daily", bars), ("corporate_actions", actions)])
     return data
 

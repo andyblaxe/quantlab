@@ -107,3 +107,30 @@ def test_pipeline_evaluates_quantile_portfolio_end_to_end(tmp_path):
     assert res["train"]["random_entry"]["p_value"] < 0.05  # planted reversal beats random holdings
     names = [c["name"] for c in res["validation_decision"]["results"]]
     assert "validation_p_value_post_discovery" in names
+
+
+def test_congress_panel_uses_availability_not_trade_date():
+    from quantlab.research.session import congress_purchase_panel
+    idx = pd.bdate_range("2020-03-02", periods=10)
+    cols = pd.Index(["S:1", "S:2"])
+    ny = "America/New_York"
+    t = pd.DataFrame({
+        "member": ["A", "A", "B", "C", "D"],
+        "security_id": ["S:1", "S:1", "S:1", "S:2", "S:2"],
+        "tx_type": ["P", "P", "P", "S", "P"],
+        "filing_status": ["New", "New", "New", "New", "Deleted"],
+        "tx_date": pd.to_datetime(["2020-01-02"] * 5),
+        "amount_low": [1001.0, 1001.0, 15001.0, 1001.0, 1001.0],
+        "amount_high": [15000.0, 15000.0, 50000.0, 15000.0, 15000.0],
+        "owner": ["SELF"] * 5,
+        "available_at": [pd.Timestamp("2020-03-03 09:30", tz=ny), pd.Timestamp("2020-03-05 09:30", tz=ny),  # re-filed
+                         pd.Timestamp("2020-03-04 17:00", tz=ny), pd.Timestamp("2020-03-03 09:30", tz=ny),
+                         pd.Timestamp("2020-03-03 09:30", tz=ny)],
+    })
+    p = congress_purchase_panel(t, idx, cols)
+    assert p.at[idx[1], "S:1"] == 1  # made public at the 03-03 open → that session's close decides
+    assert p.at[idx[3], "S:1"] == 1  # posted after the 03-04 close → next session
+    assert p["S:1"].sum() == 2  # the re-filed duplicate counts once; sales and Deleted filings never
+    assert p["S:2"].sum() == 0
+    big = congress_purchase_panel(t, idx, cols, min_amount=15_001.0)
+    assert big["S:1"].sum() == 1 and big.at[idx[3], "S:1"] == 1
