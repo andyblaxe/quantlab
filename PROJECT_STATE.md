@@ -56,6 +56,39 @@ daily Sharpe fell from 1.2–4.8 (smoothed) to 0.3–0.5 and annual vol rose fro
 p-values are now 0.011–0.088, but every variant still fails the random-entry test (p ≥ 0.64), which
 is part of the screening rule. Kotegawa HAC p 0.13–0.91.
 
+**Program 3 (2026-12-10): exploration promotions and House trades, development stage only, untouched
+test not opened.** Whole-quantile portfolio templates (`research/cross_section.py`: equal weight,
+rebalance every k sessions, hold in between; engine costs on actual turnover).
+Per-holding returns below are % per holding period. The excess-vs-random figure is gross.
+
+| ID | Hypothesis | Train (net/holding, Sharpe, p HAC / random) | Validation 2013–18 (same) | Result |
+|---|---|---|---|---|
+| H-000026 | us_small_pit top 10% rel_volume(20), 21d | +0.19%, 0.20, 0.24 / 0.60 | +0.38%, 0.27, 0.26 / 0.70 | REJECTED (screen: p) |
+| H-000027 | us_small_pit bottom 10% 5-day return, 5d | −0.23%, −0.26, 0.80 / 0.00 | −0.23%, −0.49, 0.87 / 0.00 | REJECTED (screen: net ≤ 0, p) |
+| H-000028 | us_small_pit top 10% by yearly-refit GBM of 37 features, 21d | +0.78%, 0.39, 0.13 / 0.00 | +0.95%, 0.70, 0.04 / 0.01 | REJECTED (screen: HAC p 0.13) |
+| H-000029 | us_large_pit with a House purchase disclosed in last 21 sessions, 5d | +0.14%, 0.40, 0.24 / 0.48 | −0.03%, 0.37, 0.30 / 0.98 | REJECTED (screen: p) |
+| H-000030 | same, purchases ≥ $15,001 | +0.01%, 0.15, 0.40 / 0.95 | −0.04%, −0.15, 0.58 / 0.83 | REJECTED (screen: p) |
+| H-000031 | ≥ 2 House purchase disclosures in 63 sessions, 5d | +0.06%, 0.35, 0.27 / 0.98 | −0.07%, 0.57, 0.22 / 1.00 | REJECTED (screen: p) |
+
+House hypotheses use their own split (owner decision 2026-12-10; `split_override`): train 2014–2016,
+validation 2017–2018; the untouched partition is unchanged.
+
+Reading:
+* Stocks bought by House members (as disclosed) do no better than random large caps over the same
+  weeks, in either period.
+* The rel_volume premium is real before costs (+0.74%/month gross) but most of it goes to costs and
+  it does not beat random holdings.
+* Short-term reversal beats random holdings in both periods (+0.09–0.10%/week gross) but loses
+  0.23%/week after small-cap costs.
+* The GBM composite is the only lead. Its picks beat random holdings in both periods (+0.55% then
+  +0.30% per month, gross). Validation alone gave Sharpe 0.70, 10.5% CAGR, p 0.04. It fails as a
+  long-only strategy:
+  * train: annual volatility 34% and maximum drawdown −73% (2007–08);
+  * without the best 5% of holdings, the mean holding is −1.1% (lottery-like small caps);
+  * deflated Sharpe 0.16.
+  Its 2013–2018 results have now been seen. Any variant (market-hedged, large caps, trimmed tails)
+  is therefore informed by validation, and only the one-time 2019+ test can confirm it.
+
 ## 2. What is built
 
 | Component | Module | Status |
@@ -197,7 +230,7 @@ estimates/PIT-membership providers: interface only.
    **Next:** build `sp500_pit` (MembershipUniverse, kind `stock_pit`)
    with bars for every member on each date, re-point EDGAR to the master's CIKs, then run PEAD and
    Kotegawa.
-2b. **Congressional trades (data built 2026-12-09, awaiting owner review — no hypothesis registered):**
+2b. **Congressional trades (data merged 2026-12-10; H-000029…31 evaluated, all rejected — §1):**
    `data/providers/house.py` + `quantlab data fetch-house`; 58,100 transactions from 6,020 electronic
    House PTRs 2014–2026, 2,463 scanned PTRs counted but not parsed (no OCR); data quality in
    DATA_GAPS.md G9 (≈18k usable purchase events). Original proposal: House Clerk periodic transaction reports (free;

@@ -206,6 +206,10 @@ half day) for every symbol except one XOM session short by 2 minutes; validation
 1,417 zero-volume bars). 78 requests at one per 90 s, 72.3 MB, no rate-limit response. The pilot is
 deliberately short: full depth (from 2016-12-12) for these 13 symbols needs ≈ 1,500 more requests —
 rerun the same command with an earlier `--start` on later days; cached months cost nothing.
+**Backfill (started 2026-12-10):** `scripts/intraday_backfill.py` fetches the 13 pilot symbols
+2016-12-12 → 2026-11-30 (1,560 month windows) at 40 requests/hour, pauses for the month at 850 MB
+(usage in `data/raw/tiingo_iex/_usage.json`, log in `_backfill.log`), and saves `bars_intraday` /
+`iex_2017_2026` when every window is cached. It can be stopped and restarted at any time.
 
 **Fit for:** price-path studies on liquid ETFs and mega caps from 2017 — intraday momentum / opening
 range, overnight-vs-intraday return splits, time-of-day effects, and execution-timing checks for daily
