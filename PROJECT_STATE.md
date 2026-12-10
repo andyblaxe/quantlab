@@ -1,7 +1,7 @@
 # PROJECT_STATE.md
 
 _Last updated: 2026-12-09, third session (Sharadar ACCEPTED 5/5; `sp500_pit` built; Kotegawa (9) and PEAD (6)
-evaluated on it — all 15 REJECTED at screening; portfolio-accounting bug fixed)._
+evaluated on it — all 15 REJECTED at screening; portfolio accounting fixed and daily series now marked to market)._
 
 **Permanent rule (RESEARCH_METHODOLOGY.md §1a):** nothing with unresolved material research-integrity
 problems — survivorship bias above all — may be promoted to ACCEPTED, PAPER_TRADING or LIVE_ELIGIBLE.
@@ -50,6 +50,11 @@ the profit sits in late-2008/March-2009 crash clusters that a 5-slot portfolio c
 with the first, worst falling knives; H-000013's taken trades average −0.7%). PEAD trades earn
 +0.3%…+2.1% but no more than random entries in the same stocks over the same holds (market drift) —
 consistent with the literature that PEAD has decayed in large caps.
+
+Recheck with marked-to-market daily series (2026-12-09, from stored trades): verdicts unchanged. PEAD's
+daily Sharpe fell from 1.2–4.8 (smoothed) to 0.3–0.5 and annual vol rose from ~3% to ~19–23%; its HAC
+p-values are now 0.011–0.088, but every variant still fails the random-entry test (p ≥ 0.64), which
+is part of the screening rule. Kotegawa HAC p 0.13–0.91.
 
 ## 2. What is built
 
@@ -142,11 +147,6 @@ Simulated: §3 (calibration, demo). Real data: program v1 development-stage resu
 
 ## 6. Known limitations / open issues
 
-- **Daily portfolio series are not marked to market:** `trades_to_daily_returns` spreads each trade's
-  return evenly over its holding days, so daily volatility, Sharpe, Sortino and VaR are understated
-  (PEAD H-000020: 3% annual vol but a −44% drawdown). Totals, drawdowns, per-trade and random-entry
-  tests are unaffected; the HAC test uses lags ≥ the holding period, which only partly corrects the
-  smoothing. Fix: mark open positions to market with daily closes.
 - Stooq is blocked by a bot challenge (use Tiingo). FRED adapter has a working key but no v1 series use it.
 - Cboe VIX3M history starts ~2009, which starves H-000008 (INCONCLUSIVE).
 - **Survivorship (BLOCKING for single stocks):** Tiingo has almost no pre-2013 delisted prices and no

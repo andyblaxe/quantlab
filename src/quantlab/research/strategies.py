@@ -238,8 +238,8 @@ def run_strategy(panel: dict[str, pd.DataFrame], name: str, params: dict[str, An
         notional = notional or capital / max_concurrent
         tr, un = generate_trades(panel, sig, TradeConfig(holding=holding, execution=execution, notional=notional), cost)
         idx = panel["close"].index
-        dg = trades_to_daily_returns(tr, idx, max_concurrent, "gross_ret") if len(tr) else pd.Series(0.0, index=idx)
-        dn = trades_to_daily_returns(tr, idx, max_concurrent, "net_ret") if len(tr) else pd.Series(0.0, index=idx)
+        dg = trades_to_daily_returns(tr, idx, max_concurrent, "gross_ret", panel["close"]) if len(tr) else pd.Series(0.0, index=idx)
+        dn = trades_to_daily_returns(tr, idx, max_concurrent, "net_ret", panel["close"]) if len(tr) else pd.Series(0.0, index=idx)
         return StrategyRun(tr, dg, dn, kind, {"n_signals": int((sig != 0).sum().sum()), "n_unfilled": len(un),
                                                "avg_participation": float(tr["participation"].mean()) if len(tr) else np.nan})
     w = POSITION_TEMPLATES[name](panel, params, symbols, cache)

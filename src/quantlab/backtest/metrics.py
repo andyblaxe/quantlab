@@ -129,52 +129,71 @@ def rolling_sharpe(returns: pd.Series, window: int = 252) -> pd.Series:
 
 
 def trades_to_daily_returns(trades: pd.DataFrame, sessions: pd.DatetimeIndex, max_concurrent: int = 5,
-                            ret_col: str = "net_ret") -> pd.Series:
+                            ret_col: str = "net_ret", prices: pd.DataFrame | None = None) -> pd.Series:
     """Portfolio daily returns from a trade list, with equity accounting.
 
-    Each new trade is funded with ``1/max_concurrent`` of current equity (or the cash left, if less);
-    trades arriving when every slot is busy are skipped (capacity limit), so the result is an
-    *implementable* portfolio, not a sum of overlapping trades. Inside a trade the position's value
-    grows geometrically day by day so that it ends at exactly ``(1 + r)`` times its entry value; idle
-    cash earns zero. Daily return = change in total equity / prior equity.
+    Each new trade is funded with ``1/max_concurrent`` of current equity (or the cash left, if less) at
+    the start of its entry session; trades arriving when every slot is busy are skipped (capacity limit),
+    so the result is an *implementable* portfolio. Idle cash earns zero. Every trade ends at exactly
+    ``(1 + r)`` times its entry value (costs are charged at the exit).
 
-    (Until 2026-12-08 each trade's per-day return was booked as a fixed ``1/max_concurrent`` share of
-    capital every day — an implicit daily rebalance that overstated losses and understated gains on
-    volatile trades: a -97.7% five-day trade cost the portfolio ~-43% instead of -19.5%.)
+    Marking: with ``prices`` (adjusted closes, sessions x symbols) and trades carrying ``symbol``,
+    ``direction`` and ``entry_price_adj`` (adjusted fill price), an open position is valued each
+    session at ``1 + direction * (close / entry - 1)`` (missing closes carry the last mark), so daily
+    volatility, Sharpe and VaR reflect real swings. Without them the return is spread evenly over the
+    holding days (smoothed: understates daily risk; kept only for trade lists without prices).
+
+    History: until 2026-12-08 trades were booked as a fixed 1/max_concurrent share of capital per day
+    (overstated losses on volatile trades); until 2026-12-09 every series was smoothed.
     """
     sessions = pd.DatetimeIndex(sessions)
     n = len(sessions)
-    growth = [dict() for _ in range(n)]  # session -> {position id: per-day growth}
-    entries: dict[int, list[int]] = {}  # session index -> position ids funded at that session's open
+    marked = prices is not None and {"symbol", "direction", "entry_price_adj"} <= set(trades.columns)
+    if marked:
+        px = prices.reindex(index=sessions)
+        col = {c: k for k, c in enumerate(px.columns)}
+        pxa = px.to_numpy(dtype=float)
+    paths: dict[int, tuple[int, np.ndarray]] = {}  # position id -> (first session index, value multipliers)
     busy_until = [pd.Timestamp.min] * max_concurrent
-    rets = []
     for tr in trades.sort_values("entry_session").itertuples():
         slot = next((k for k, b in enumerate(busy_until) if b <= tr.entry_session), None)
         if slot is None:
             continue
-        span = np.nonzero((sessions > tr.entry_session) & (sessions <= tr.exit_session))[0]
-        if len(span) == 0:
-            continue
         r = float(getattr(tr, ret_col))
-        g = (1 + r) ** (1 / len(span)) - 1 if r > -1 else -1.0
-        pid = len(rets)
-        rets.append(r)
-        entries.setdefault(int(span[0]), []).append(pid)
-        for t in span:
-            growth[t][pid] = g
+        if marked and tr.symbol in col:
+            span = np.nonzero((sessions >= tr.entry_session) & (sessions <= tr.exit_session))[0]
+            if len(span) == 0:
+                continue
+            c = pd.Series(pxa[span, col[tr.symbol]]).ffill().to_numpy()
+            mult = 1.0 + float(tr.direction) * (c / float(tr.entry_price_adj) - 1.0)
+            mult = np.where(np.isnan(mult), 1.0, np.maximum(mult, 0.0))
+            mult[-1] = max(1.0 + r, 0.0)  # exit fill and costs: exact trade outcome
+        else:
+            span = np.nonzero((sessions > tr.entry_session) & (sessions <= tr.exit_session))[0]
+            if len(span) == 0:
+                continue
+            g = (1 + r) ** (1 / len(span)) if r > -1 else 0.0
+            mult = g ** np.arange(1, len(span) + 1)
+        paths[len(paths)] = (int(span[0]), mult)
         busy_until[slot] = tr.exit_session
-    equity, cash, value = 1.0, 1.0, {}
-    out = np.zeros(n)
+    starts: dict[int, list[int]] = {}
+    for pid, (t0, _) in paths.items():
+        starts.setdefault(t0, []).append(pid)
+    equity, cash, alloc, out = 1.0, 1.0, {}, np.zeros(n)
     for t in range(n):
-        for pid in entries.get(t, []):  # fund new positions from cash at the start of their first day
-            alloc = min(equity / max_concurrent, cash)
-            value[pid] = alloc
-            cash -= alloc
-        for pid, g in growth[t].items():
-            value[pid] *= 1 + g
         prev = equity
-        for pid in [p for p in value if p not in growth[t + 1]] if t + 1 < n else list(value):
-            cash += value.pop(pid)  # closed at this session: back to cash
-        equity = cash + sum(value.values())
+        for pid in starts.get(t, []):  # funded from cash at the start of the first session
+            a = min(equity / max_concurrent, cash)
+            alloc[pid], cash = a, cash - a
+        held = 0.0
+        for pid in list(alloc):
+            t0, mult = paths[pid]
+            v = alloc[pid] * mult[t - t0]
+            if t - t0 == len(mult) - 1:  # closed at this session: back to cash
+                cash += v
+                del alloc[pid]
+            else:
+                held += v
+        equity = cash + held
         out[t] = equity / prev - 1.0 if prev > 0 else 0.0
     return pd.Series(out, index=sessions)

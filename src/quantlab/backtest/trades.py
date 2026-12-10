@@ -41,7 +41,8 @@ class TradeConfig:
 
 
 TRADE_COLUMNS = ["symbol", "signal_session", "decision_available_at", "entry_session", "entry_time", "exit_session",
-                 "direction", "entry_price_raw", "gross_ret", "cost_frac", "net_ret", "participation", "delayed_exit", "delisted_exit"]
+                 "direction", "entry_price_raw", "gross_ret", "cost_frac", "net_ret", "participation", "delayed_exit", "delisted_exit",
+                 "entry_price_adj"]
 
 
 def generate_trades(panel: dict[str, pd.DataFrame], signal: pd.DataFrame, cfg: TradeConfig,
@@ -111,7 +112,7 @@ def generate_trades(panel: dict[str, pd.DataFrame], signal: pd.DataFrame, cfg: T
                 c += cost.short_borrow_bps_annual / 1e4 * (x - e) / 252
             part = n / adv[t, j] if adv[t, j] > 0 else np.inf
             trades.append((sym, sessions[t], decision_avail, sessions[e], fill_times[e], sessions[x], direction,
-                           raw_px[e, j], gross, c, gross - c, part, delayed, delisted))
+                           raw_px[e, j], gross, c, gross - c, part, delayed, delisted, px[e, j]))
             busy_until = x
     tr = pd.DataFrame(trades, columns=TRADE_COLUMNS)
     un = pd.DataFrame(unfilled, columns=["symbol", "signal_session", "reason"])
