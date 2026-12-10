@@ -86,6 +86,17 @@ class ResearchPipeline:
                             holding=spec.holding_period, execution=spec.execution, capital=self.capital,
                             max_concurrent=self.max_concurrent, eligible=self.data.universe_masks.get(spec.universe))
 
+    @staticmethod
+    def _fwd(panel, spec: HypothesisSpec) -> pd.DataFrame:
+        """Forward returns for the random-entry null; for a hedged strategy, net of the same hedge
+        (each name minus hedge_ratio x the hedge security over the same window), so random holdings
+        are hedged exactly like the strategy's."""
+        fwd = forward_return(panel, spec.holding_period, spec.execution)
+        h = spec.params.get("hedge")
+        if h is not None:
+            fwd = fwd.sub(float(spec.params.get("hedge_ratio", 1.0)) * fwd[h], axis=0)
+        return fwd
+
     def _eligible(self, spec: HypothesisSpec, index: pd.Index) -> pd.DataFrame:
         """Session x symbol eligibility for the hypothesis' universe (all True for fixed lists)."""
         cols = list(self.data.universes[spec.universe])
@@ -349,7 +360,7 @@ class ResearchPipeline:
         dev = self.vault.development_view(self.data.panel)
         if spec.universe not in self.data.universes:
             raise PipelineError(f"universe {spec.universe!r} not available in this dataset")
-        fwd = forward_return(dev, spec.holding_period, spec.execution)
+        fwd = self._fwd(dev, spec)
         run = self._run(dev, spec)
         bh = self._benchmark_daily(dev, spec) if spec.primary_metric == "excess_vs_buy_and_hold" else None
         train = self._partition(run, "train", dev, spec, fwd, bh)
@@ -649,7 +660,7 @@ class ResearchPipeline:
         dev_ex = self.reg.find("experiments", order="DESC", limit=1, hypothesis_id=hid, kind="development")[0]
         full = self.vault.unseal(self.data.panel, hid, dev_ex["id"], reason)
         contaminated = self.vault.is_contaminated(hid)
-        fwd = forward_return(full, spec.holding_period, spec.execution)
+        fwd = self._fwd(full, spec)
         run = self._run(full, spec)
         bh = self._benchmark_daily(full, spec) if spec.primary_metric == "excess_vs_buy_and_hold" else None
         test = self._partition(run, "test", full, spec, fwd, bh)

@@ -89,6 +89,13 @@ Reading:
   Its 2013–2018 results have now been seen. Any variant (market-hedged, large caps, trimmed tails)
   is therefore informed by validation, and only the one-time 2019+ test can confirm it.
 
+**H-000032 (registered 2026-12-10, not yet evaluated; owner request):** H-000028 with the same model
+and picks, short IWM equal to the long notional at every rebalance (`params.hedge`, generic for the
+holding templates). Each holding is scored as name minus IWM over the same window, after spread,
+slippage and borrow; the random-holdings null is hedged the same way. Default acceptance criteria,
+nothing loosened. Post-hoc of H-000028 (flagged in `generated_by` and the rationale): passing
+screening and validation only earns the 2019+ test, which is the real verdict.
+
 ## 2. What is built
 
 | Component | Module | Status |

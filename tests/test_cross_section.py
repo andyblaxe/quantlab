@@ -160,3 +160,45 @@ def test_threshold_portfolio_holds_all_names_meeting_conditions(data):
     x = data.panel["close"][syms] / data.panel["close"][syms].shift(5) - 1
     t = w.index[rows][200]
     assert set(w.columns[w.loc[t] > 0]) == set(x.columns[(x.loc[t] < -0.03)])
+
+
+def test_market_hedge_shorts_the_hedge_and_nets_it_out_of_trades(data):
+    """A hedged book is short hedge_ratio x the long weight in the hedge security at every rebalance;
+    each trade is the name's return minus the hedge's over the same window (less borrow); the
+    hedge security is never itself a candidate."""
+    syms = _syms(data)
+    h = syms[0]
+    params = {"feature": "ret(h=5)", "side": "bottom", "quantile": 0.1, "rebalance_every": 21}
+    base = run_strategy(data.panel, "quantile_portfolio", params, syms[1:], get_cost_model("retail_smallcap"), holding=21)
+    hedged = run_strategy(data.panel, "quantile_portfolio", {**params, "hedge": h}, syms,
+                          get_cost_model("retail_smallcap"), holding=21)
+    tr = hedged.trades
+    assert len(tr) > 100 and h not in set(tr["symbol"])
+    o = data.panel["open"]
+    r = tr.iloc[10]
+    stock = o[r["symbol"]][r["exit_session"]] / o[r["symbol"]][r["entry_session"]] - 1
+    hed = o[h][r["exit_session"]] / o[h][r["entry_session"]] - 1
+    assert np.isclose(r["gross_ret"], stock - hed)
+    assert r["net_ret"] < r["gross_ret"]  # spread on entry/exit plus borrow
+    # daily: long the same picks (the hedge is never a candidate) and short the hedge, so the daily
+    # return is the unhedged book's minus the hedge's, up to drift between rebalances
+    assert hedged.meta["avg_gross_exposure"] > 1.8
+    assert abs(base.meta["avg_gross_exposure"] - 1.0) < 0.1
+    dg_h = hedged.daily_gross.iloc[300:]
+    ref = base.daily_gross.iloc[300:] - data.panel["ret"][h].iloc[300:]
+    assert (dg_h - ref).abs().median() < 1e-3
+    assert np.corrcoef(dg_h, ref)[0, 1] > 0.99
+
+
+def test_hedged_random_entry_null_is_hedged_too(tmp_path):
+    from quantlab.research.pipeline import ResearchPipeline
+    from types import SimpleNamespace
+    from quantlab.research.labels import forward_return
+    m = SyntheticMarket(SyntheticConfig(n_symbols=20, start="2010-01-01", end="2012-12-31", seed=3))
+    d = ResearchData.from_synthetic(m)
+    h = list(d.universes["synthetic_all"])[0]
+    spec = SimpleNamespace(holding_period=21, execution="next_open",
+                           params={"feature": "ret(h=5)", "quantile": 0.1, "hedge": h})
+    f = ResearchPipeline._fwd(d.panel, spec)
+    raw = forward_return(d.panel, 21, "next_open")
+    np.testing.assert_allclose(f.to_numpy(), (raw.sub(raw[h], axis=0)).to_numpy(), equal_nan=True)

@@ -240,6 +240,43 @@ def program_exploration_v1() -> list[HypothesisSpec]:
     ]
 
 
+US_SMALLCAP_HEDGE_ID = "SHARADAR:118273"  # IWM (Russell 2000 ETF), the small-cap market hedge
+
+
+def program_exploration_v2() -> list[HypothesisSpec]:
+    """Market-hedged follow-up to H-000028 (owner request 2026-12-10). Designed AFTER H-000028's
+    train and validation results were seen: its development evidence is not independent of them, and
+    only the untouched 2019+ test can confirm it. Same model, features, seed and picks as H-000028;
+    the book also shorts IWM equal to the long notional at every rebalance, so the claim is about the
+    picks' return over the small-cap market rather than about the market's direction."""
+    ml = {"features": _ml_features(), "horizon": 21, "sample_every": 5, "rebalance_every": 21, "min_train_years": 4,
+          "side": "top", "seed": 0, "hedge": US_SMALLCAP_HEDGE_ID, "hedge_ratio": 1.0}
+    return [
+        HypothesisSpec(
+            name="explore_small_gbm_composite_top_decile_21d_iwm_hedged",
+            question="Do the gradient-boosting model's top-decile small caps beat the small-cap market (IWM) "
+                     "over the next month, after costs, when the market's direction is hedged out?",
+            statement="An equal-weighted portfolio of the top 10% of us_small_pit members by the prediction of "
+                      "the H-000028 model (gradient-boosted 21-day forward-return rank of 37 price/volume "
+                      "features, refit every January on earlier data only), rebalanced every 21 sessions at "
+                      "the next open and short IWM equal to the long notional, earns a positive mean net "
+                      "return per holding (name minus IWM over the same window, after spread, slippage and "
+                      "borrow) that beats equally hedged random holdings in the same universe and period.",
+            mechanism=Mechanism.BEHAVIORAL,
+            rationale="H-000028 picked names that beat random holdings in train and validation (+0.55% and "
+                      "+0.30% per month gross) but failed on HAC p 0.13: its daily returns carry the "
+                      "small-cap market's swings (train volatility 34%, max drawdown -73% in 2007-08). Removing "
+                      "that common component should leave the selection skill with far less noise. Post-hoc: "
+                      "proposed after seeing H-000028's validation; confirmation rests on the untouched test.",
+            family="exploration_us_small", universe="us_small_pit", instrument_type="equity",
+            strategy="model_portfolio", params={**ml, "quantile": 0.1},
+            param_neighbors=[{**ml, "quantile": x} for x in (0.05, 0.2)],
+            direction="long_short", holding_period=21, cost_profile="retail_smallcap",
+            generated_by=f"exploration:scan1:trials={EXPLORATION_TRIALS_SCAN1 + 4}:posthoc_of=H-000028",
+            exploratory=True),
+    ]
+
+
 # ---------------------------------------------------------------------------------------------
 # House of Representatives purchase disclosures (owner proposal, 2026-12; data: DATA_GAPS.md G9).
 # Disclosures start in 2014, after the project's train_end, so these hypotheses carry their own split
@@ -289,4 +326,5 @@ def program_congress_v1() -> list[HypothesisSpec]:
     ]
 
 
-PROGRAMS = {"v1": program_v1, "exploration_v1": program_exploration_v1, "congress_v1": program_congress_v1}
+PROGRAMS = {"v1": program_v1, "exploration_v1": program_exploration_v1, "congress_v1": program_congress_v1,
+            "exploration_v2": program_exploration_v2}

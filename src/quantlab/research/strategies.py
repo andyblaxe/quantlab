@@ -17,7 +17,7 @@ Conditions: ``[("feature spec", op, value), ...]`` with op in ``> >= < <=``; all
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
 import numpy as np
@@ -255,6 +255,15 @@ def run_strategy(panel: dict[str, pd.DataFrame], name: str, params: dict[str, An
         dn = trades_to_daily_returns(tr, idx, max_concurrent, "net_ret", panel["close"]) if len(tr) else pd.Series(0.0, index=idx)
         return StrategyRun(tr, dg, dn, kind, {"n_signals": int((sig != 0).sum().sum()), "n_unfilled": len(un),
                                                "avg_participation": float(tr["participation"].mean()) if len(tr) else np.nan})
+    # optional market hedge for the holding templates: short ``hedge`` (a security id) against the
+    # long book at every rebalance, sized hedge_ratio x the long weight (1.0 = dollar neutral)
+    hedge = params.get("hedge") if name in HOLD_TEMPLATES else None
+    if hedge is not None:
+        if hedge not in panel["close"].columns:
+            raise ValueError(f"hedge security {hedge!r} is not in the panel")
+        symbols = [s for s in symbols if s != hedge]
+        if elig is not None:
+            elig = elig.reindex(columns=symbols)
     if elig is not None:
         cache["__eligible__"] = elig
     w = POSITION_TEMPLATES[name](panel, params, symbols, cache)
@@ -265,9 +274,20 @@ def run_strategy(panel: dict[str, pd.DataFrame], name: str, params: dict[str, An
         w = w.where(e, 0.0)
         if name == "buy_and_hold":  # equal weight across the members of that day
             w = w.div(w.sum(axis=1).replace(0.0, np.nan), axis=0).fillna(0.0)
-    res = run_portfolio_backtest(panel, w, BacktestConfig(capital=capital, execution=execution, cost_model=cost))
+    cfg = BacktestConfig(capital=capital, execution=execution, cost_model=cost)
+    long_w = w
+    if hedge is not None:
+        ratio = float(params.get("hedge_ratio", 1.0))
+        decide = w.notna().any(axis=1)
+        w = w.copy()
+        w[hedge] = np.where(decide, -ratio * w.fillna(0.0).sum(axis=1), np.nan)
+        cost = replace(cost, allow_short=True)  # borrow is charged at the profile's short_borrow_bps_annual
+        cfg = replace(cfg, cost_model=cost, max_gross_leverage=1.0 + ratio)
+    res = run_portfolio_backtest(panel, w, cfg)
     one_side = (cost.half_spread_bps + cost.slippage_bps) / 1e4
-    tr = (period_trades(w, panel, execution, one_side) if name in HOLD_TEMPLATES
+    tr = (period_trades(long_w, panel, execution, one_side, hedge=hedge,
+                        hedge_ratio=float(params.get("hedge_ratio", 1.0)),
+                        borrow_bps_annual=cost.short_borrow_bps_annual) if name in HOLD_TEMPLATES
           else spells_to_trades(w, panel, execution, one_side))
     return StrategyRun(tr, res.gross.daily["ret"], res.net.daily["ret"], kind,
                        {"avg_turnover": float(res.net.daily["turnover"].mean()),

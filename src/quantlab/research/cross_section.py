@@ -164,12 +164,18 @@ def model_portfolio(panel, params, symbols, cache) -> pd.DataFrame:
                           int(params.get("rebalance_every", params.get("horizon", 21))))
 
 
-def period_trades(weights: pd.DataFrame, panel, execution: str, cost_frac_per_side: float) -> pd.DataFrame:
+def period_trades(weights: pd.DataFrame, panel, execution: str, cost_frac_per_side: float,
+                  hedge: str | None = None, hedge_ratio: float = 1.0,
+                  borrow_bps_annual: float = 0.0) -> pd.DataFrame:
     """One trade per name per holding period: decision on a rebalance row t (weight > 0), entry at
     the session after t, exit at the session after the next rebalance row (or the last close within
     the period if the security stops trading first). A one-way cost is charged only where the name
     is bought (not held in the previous period) and where it is sold (not kept in the next); the
-    rebalancing of retained names is in the portfolio engine's daily returns only."""
+    rebalancing of retained names is in the portfolio engine's daily returns only.
+
+    With ``hedge`` (a security id), each trade is the name's return minus hedge_ratio x the hedge
+    security's return over the same entry and exit, less the borrow cost of that short for the
+    holding period; the hedge's own spread costs are in the engine's daily returns."""
     cols = list(weights.columns)
     px = (panel["open"] if execution == "next_open" else panel["close"]).reindex(columns=cols).to_numpy(dtype=float)
     raw = (panel["raw_open"] if execution == "next_open" else panel["raw_close"]).reindex(columns=cols).to_numpy(dtype=float)
@@ -177,6 +183,10 @@ def period_trades(weights: pd.DataFrame, panel, execution: str, cost_frac_per_si
     W = weights.to_numpy(dtype=float)
     idx = weights.index
     reb = np.flatnonzero(~np.all(np.isnan(W), axis=1))
+    hpx = None
+    if hedge is not None:
+        hpx = (panel["open"] if execution == "next_open" else panel["close"])[hedge].to_numpy(dtype=float)
+        hlast = panel["close"][hedge].ffill().to_numpy(dtype=float)
     held = np.nan_to_num(W[reb]) > 0  # held after each rebalance
     out = []
     for k in range(len(reb) - 1):
@@ -190,6 +200,10 @@ def period_trades(weights: pd.DataFrame, panel, execution: str, cost_frac_per_si
         p_in = px[e, j]
         p_out = np.where(np.isfinite(px[x, j]), px[x, j], last_close[x, j])  # stopped: last close
         g = p_out / p_in - 1.0
+        if hpx is not None:
+            h_out = hpx[x] if np.isfinite(hpx[x]) else hlast[x]
+            g = g - hedge_ratio * (h_out / hpx[e] - 1.0)
+            cost = cost + hedge_ratio * borrow_bps_annual / 1e4 * (x - e) / 252
         ok = np.isfinite(g)
         for jj, gg, cc in zip(j[ok], g[ok], cost[ok]):
             out.append((cols[jj], idx[t], idx[e], idx[x], 1.0, float(raw[e, jj]), float(gg), float(cc), float(gg - cc)))
