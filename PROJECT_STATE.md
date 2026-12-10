@@ -99,6 +99,28 @@ Sharpe 0.30 / 0.22, volatility 12% / 6%, max drawdown −36% / −13%; still bea
 Reading: the selection skill is real but small; hedging removes the noise and most of the return, and
 small-cap costs take most of what is left. Closes this line in small caps.
 
+**Program 5 (2026-12-10, owner request): insider purchases (SF2) and fundamentals (SF1), H-000033…38,
+all REJECTED; untouched test not opened.** Registered before any return was computed. Each book
+hedged with its index (IWM small, SPY large). Insider hypotheses: train 2008-04…2012 (`INSIDER_SPLIT`).
+Per-holding net is per month (insider) or per quarter (fundamentals).
+
+| ID | Hypothesis | Train (net/holding, Sharpe, p HAC / random) | Validation 2013–18 | Result |
+|---|---|---|---|---|
+| H-000033 | us_small_pit, ≥1 officer/director open-market buy in 63d, short IWM | +0.37%, 0.42, 0.19 / 0.01 | −0.04%, −0.21, 0.72 / 0.10 | REJECTED (screen: HAC p) |
+| H-000034 | same, ≥2 distinct insiders | +0.55%, 0.47, 0.16 / 0.00 | −0.23%, −0.46, 0.89 / 0.11 | REJECTED (screen: HAC p) |
+| H-000035 | us_large_pit, ≥1 insider buy, short SPY | +0.24%, 0.32, 0.21 / 0.24 | −0.32%, −0.69, 0.96 / 0.83 | REJECTED (screen: p) |
+| H-000036 | us_large_pit top 20% gross profitability, quarterly, short SPY | +1.06%, 0.59, 0.01 / 0.38 | +0.18%, 0.13, 0.38 / 0.79 | REJECTED (screen: random p) |
+| H-000037 | top 20% earnings yield | +1.34%, 0.62, 0.02 / 0.00 | −0.86%, −0.59, 0.93 / 0.46 | REJECTED (validation) |
+| H-000038 | top 20% quality-value composite | +1.53%, 0.84, 0.00 / 0.00 | −0.37%, −0.28, 0.77 / 0.84 | REJECTED (validation; BY q 0.01, DSR 0.75) |
+
+Reading: every variant earned money in the earlier period and none in 2013–2018. Insider buying in
+small caps beat random holdings in 2008–12 (the 2008–09 crash and recovery) but was too noisy and then
+faded; in large caps it never beat random. Gross profitability's excess over SPY was the equal-weight
+effect (no better than random large caps). Earnings yield and the quality-value composite passed
+screening (first strategies to do so since H-000004) and then lost in validation: the post-2007
+decline of value. New code: `data/sharadar_panels.py` (SF2/SF1 point-in-time panels), features
+`insider_buyers`, `gross_prof`, `earn_yield`, `quality_value`.
+
 **Status page:** `quantlab status-page --serve` → http://127.0.0.1:8766 (also `/status` in the main
 dashboard). Shows running work with progress (activity log `data/status/activity.json`, written by
 `quantlab activity …` and by `research evaluate`), the intraday backfill, the research funnel, and

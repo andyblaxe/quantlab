@@ -414,18 +414,32 @@ def render(d: dict) -> str:
                  "opened once, only for an idea that passes both. Passed first check includes H-000007, a measurement "
                  "(not a strategy), and H-000004, which then failed.</p></div>")
 
-    # ---- why the current hypothesis ----
-    for ln in notes.get("lineage", []):
-        to = next((r for r in hyps if r["id"] == ln["to"]), None)
-        st = "evaluating now" if ln["to"] in running_ids else (to["result"] if to else "")
-        out.append(f"<h2>{_esc(ln['title'])}</h2><div class='card'><div class='lineage'>"
-                   f"<div class='node'><b>{_esc(ln['from'])}</b> ML model, long only<br><span class='muted'>rejected: picks good, "
-                   f"too noisy</span></div><div class='big'>→</div><div class='node'><b>{_esc(ln['to'])}</b> same picks, short IWM<br>"
-                   f"<span class='muted'>{_esc(st)}</span></div></div>"
-                   "<b>Why</b><ul class='tight'>" + "".join(f"<li>{_esc(x)}</li>" for x in ln["why"]) + "</ul>"
-                   "<b>Caveats</b><ul class='tight'>" + "".join(f"<li>{_esc(x)}</li>" for x in ln.get("caveats", [])) + "</ul>"
-                   + (f"<b>Outcome</b><p style='margin:4px 0 0'>{_esc(ln['outcome'])}</p>" if ln.get("outcome") else "")
-                   + "</div>")
+    # ---- why each new line of work was chosen (newest first) ----
+    def _group_state(rng: str) -> str:
+        ids = [r for r in hyps if r["id"] == rng or _in_range(r["id"], rng if ".." in rng else f"{rng}..{rng}")]
+        if not ids:
+            return ""
+        if any(r["id"] in running_ids for r in ids):
+            return "evaluating now"
+        if len(ids) == 1:
+            return ids[0]["result"]
+        n_rej = sum(r["result"].startswith("Rejected") for r in ids)
+        n_wait = sum(r["result"] == "Not yet evaluated" for r in ids)
+        return f"{n_rej} of {len(ids)} rejected" + (f", {n_wait} waiting" if n_wait else "")
+
+    for k, ln in enumerate(reversed(notes.get("lineage", []))):
+        body = ("<b>Why</b><ul class='tight'>" + "".join(f"<li>{_esc(x)}</li>" for x in ln["why"]) + "</ul>"
+                "<b>Caveats</b><ul class='tight'>" + "".join(f"<li>{_esc(x)}</li>" for x in ln.get("caveats", [])) + "</ul>"
+                + (f"<b>Outcome</b><p style='margin:4px 0 0'>{_esc(ln['outcome'])}</p>" if ln.get("outcome") else ""))
+        nodes = (f"<div class='lineage'><div class='node'><b>{_esc(ln['from'])}</b> {_esc(ln.get('from_label', ''))}"
+                 f"<br><span class='muted'>{_esc(ln.get('from_state', _group_state(ln['from'])))}</span></div>"
+                 f"<div class='big'>→</div><div class='node'><b>{_esc(ln['to'])}</b> {_esc(ln.get('to_label', ''))}"
+                 f"<br><span class='muted'>{_esc(_group_state(ln['to']))}</span></div></div>")
+        if k == 0:
+            out.append(f"<h2>{_esc(ln['title'])}</h2><div class='card'>{nodes}{body}</div>")
+        else:
+            out.append(f"<details class='card' data-id='lineage-{_esc(ln['to'])}'><summary style='display:block'>"
+                       f"<b>Earlier: {_esc(ln['title'])}</b></summary>{nodes}{body}</details>")
 
     # ---- programs ----
     out.append("<h2>Every hypothesis, and why it did or didn't work</h2>"

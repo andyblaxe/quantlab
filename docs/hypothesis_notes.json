@@ -24,6 +24,12 @@
       "ids": "H-000032..H-000032",
       "data": "Same as H-000028, plus a short position in IWM",
       "summary": "A follow-up to the one lead: keep the ML model's picks but cancel out the small-cap market's swings, so only the picking skill is measured. Result: rejected. The skill survives hedging, but the profit left after costs is too small."
+    },
+    {
+      "name": "Program 5: insider buying and company fundamentals",
+      "ids": "H-000033..H-000038",
+      "data": "Sharadar SF2 Form 4 insider trades (2008+) and SF1 as-reported financials, dated by SEC filing; each book hedged with SPY or IWM",
+      "summary": "Two kinds of information most price-based traders don't use: executives buying their own company's stock, and how profitable and cheap a company is from its filed accounts. Both trade rarely (monthly or quarterly), which keeps costs low, the main lesson from earlier programs. Result: all six rejected. Every version made money in 2002-2012 (2008-2012 for insiders) and none kept making it in 2013-2018."
     }
   ],
   "notes": {
@@ -83,6 +89,24 @@
     },
     "H-000032": {
       "why": "The hedge did what it was meant to: volatility fell from 34% to 12% a year and the worst drawdown from -73% to -36%. The picks still beat equally hedged random small caps in both periods (+0.55% then +0.39% a month before costs, p 0.001). But removing the market also removed most of the return: what is left is +0.25% a month after costs in 2002-2012 and +0.15% in 2013-2018, about 3% and 1% a year. That is too small relative to its remaining swings to be distinguishable from luck (HAC p 0.23). At double the costs it loses money, and without the top 5% of holdings the average holding loses 1.6%. Conclusion: the model has real but small selection skill in small caps, and small-cap trading costs consume most of it."
+    },
+    "H-000033": {
+      "why": "In 2008-2012 small caps with an insider purchase beat the small-cap index by +0.37% a month after costs, and beat equally hedged random small caps (p 0.007). But the daily results were too noisy to rule out luck (HAC p 0.19), and in 2013-2018 the edge disappeared: -0.04% a month after costs, Sharpe -0.21. It also loses money at double the costs. The effect looks like it was strong in the 2008-09 crash and recovery (when many insiders bought cheap) and has faded since, consistent with a widely published signal being traded away."
+    },
+    "H-000034": {
+      "why": "The cluster version (two or more different insiders buying) was stronger in 2008-2012, as the research predicts: +0.55% a month after costs, beating random small caps by +0.55% before costs (p 0.001). Still too noisy to pass (HAC p 0.16), and in 2013-2018 it lost 0.23% a month after costs. Out-of-sample re-fits were positive in only 14% of periods."
+    },
+    "H-000035": {
+      "why": "Large caps with insider purchases did no better than random large caps even in 2008-2012 (random-entry p 0.24), and lost 0.32% a month in 2013-2018. Large companies are followed by many analysts, so an executive's purchase reveals little that the market doesn't already know."
+    },
+    "H-000036": {
+      "why": "The most profitable large caps beat SPY by about 4% a year in 2002-2012 after costs, and that was statistically clear (HAC p 0.008). But they did no better than random large caps hedged the same way (p 0.38): the gain came from holding equal-weighted large caps instead of the cap-weighted S&P 500 (smaller large caps outperformed the giants in those years), not from profitability. In 2013-2018 it earned only +0.18% a quarter."
+    },
+    "H-000037": {
+      "why": "The cheapest large caps by earnings yield passed the first check clearly: +1.34% a quarter over SPY after costs in 2002-2012, beating random large caps (p 0.001). Then they lost 0.86% a quarter in 2013-2018 (Sharpe -0.59). This is the well-documented 'death of value' since 2007: cheap stocks kept getting cheaper while expensive growth stocks led. 70% of the profit came from a single year, and without the best 5% of holdings it lost money."
+    },
+    "H-000038": {
+      "why": "The strongest result of all 38 ideas in 2002-2012: profitable-and-cheap large caps beat SPY by about 5.7% a year after costs with low volatility (7%), Sharpe 0.84, p 0.001, and it even survived the correction for testing many ideas (q 0.01). It then failed in 2013-2018: -0.37% a quarter after costs, Sharpe -0.28. The profitability half helped but could not offset value's collapse. It also missed the bar for the luckiest-of-38 test (0.75 vs 0.95) and depended on its best holdings."
     }
   },
   "lineage": [
@@ -101,7 +125,31 @@
         "Hedging gives up the small-caps' average rise; the return left is the thin edge minus costs, which could end up near zero.",
         "It does nothing about the dependence on a few huge winners."
       ],
-      "outcome": "Rejected at screening (HAC p 0.23): the skill is real but after hedging and costs only about 1-3% a year remains."
+      "outcome": "Rejected at screening (HAC p 0.23): the skill is real but after hedging and costs only about 1-3% a year remains.",
+      "from_label": "ML model, long only",
+      "to_label": "same picks, short IWM",
+      "from_state": "rejected: picks good, too noisy"
+    },
+    {
+      "from": "H-000001..32",
+      "to": "H-000033..38",
+      "title": "Why insider buying and fundamentals were chosen next",
+      "from_label": "30 strategies rejected",
+      "to_label": "6 new ideas, hedged",
+      "why": [
+        "Every earlier strategy either could not be told apart from luck or had a real but small edge that trading costs ate. The ideas most likely to survive trade rarely, in cheap-to-trade stocks, using information most price-based traders ignore.",
+        "Insider purchases: executives know their company best and rarely buy their own stock on the open market without a reason (sales are often just for cash). Decades of research found buyers' stocks beat the market, especially when several insiders buy together.",
+        "Fundamentals: profitable companies (gross profit relative to assets) and cheap ones (earnings relative to price) have historically beaten the market, and the two tend to work at different times, so combining them is steadier.",
+        "Both are rebalanced monthly or quarterly instead of weekly, and the fundamentals tests use large caps, whose trading costs are about a tenth of small caps'.",
+        "Lesson from H-000028/32: each portfolio is hedged with its index (SPY for large caps, IWM for small caps), so the test asks whether the picks beat the market rather than whether the market went up."
+      ],
+      "caveats": [
+        "Insider data starts in 2008, so those three have a shorter first period (April 2008 to 2012).",
+        "These effects are well published; they may have faded as more investors trade on them (value in particular has been weak since 2007).",
+        "Registered before any returns were computed: only data coverage was checked, so unlike H-000032 this is a clean test."
+      ],
+      "from_state": "30 rejected, 2 measurements",
+      "outcome": "All six rejected. They share one pattern: each worked in the earlier period and stopped working in 2013-2018. Two (earnings yield and profitable-and-cheap) passed the first check, which no strategy had done since H-000004, then failed the second. This is exactly why the second check exists: a classic effect can look strong over ten years and then fade once it is widely known and traded."
     }
   ]
 }
