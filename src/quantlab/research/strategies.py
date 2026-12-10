@@ -112,7 +112,12 @@ def constant_weights(panel, params, symbols, cache) -> pd.DataFrame:
 
 
 SIGNAL_TEMPLATES = {"threshold_event": threshold_signal, "quantile_event": quantile_signal}
-POSITION_TEMPLATES = {"state_position": state_weights, "buy_and_hold": constant_weights}
+from quantlab.research.cross_section import model_portfolio, period_trades, quantile_portfolio  # noqa: E402
+
+POSITION_TEMPLATES = {"state_position": state_weights, "buy_and_hold": constant_weights,
+                      "quantile_portfolio": quantile_portfolio, "model_portfolio": model_portfolio}
+# position templates that set weights on rebalance rows only (NaN rows = hold, no daily re-trading)
+HOLD_TEMPLATES = {"quantile_portfolio", "model_portfolio"}
 SEGMENT_TEMPLATES = {"segment_hold"}
 
 
@@ -247,15 +252,20 @@ def run_strategy(panel: dict[str, pd.DataFrame], name: str, params: dict[str, An
         dn = trades_to_daily_returns(tr, idx, max_concurrent, "net_ret", panel["close"]) if len(tr) else pd.Series(0.0, index=idx)
         return StrategyRun(tr, dg, dn, kind, {"n_signals": int((sig != 0).sum().sum()), "n_unfilled": len(un),
                                                "avg_participation": float(tr["participation"].mean()) if len(tr) else np.nan})
+    if elig is not None:
+        cache["__eligible__"] = elig
     w = POSITION_TEMPLATES[name](panel, params, symbols, cache)
     if elig is not None:
         e = elig.reindex(index=w.index, columns=w.columns).fillna(False) & panel["close"][w.columns].notna()
+        if name in HOLD_TEMPLATES:  # only rebalance rows decide; NaN rows keep holding
+            e = e | ~w.notna().any(axis=1).to_numpy()[:, None]
         w = w.where(e, 0.0)
         if name == "buy_and_hold":  # equal weight across the members of that day
             w = w.div(w.sum(axis=1).replace(0.0, np.nan), axis=0).fillna(0.0)
     res = run_portfolio_backtest(panel, w, BacktestConfig(capital=capital, execution=execution, cost_model=cost))
     one_side = (cost.half_spread_bps + cost.slippage_bps) / 1e4
-    tr = spells_to_trades(w, panel, execution, one_side)
+    tr = (period_trades(w, panel, execution, one_side) if name in HOLD_TEMPLATES
+          else spells_to_trades(w, panel, execution, one_side))
     return StrategyRun(tr, res.gross.daily["ret"], res.net.daily["ret"], kind,
                        {"avg_turnover": float(res.net.daily["turnover"].mean()),
                         "avg_gross_exposure": float(res.net.daily["gross_exposure"].mean()),

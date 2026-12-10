@@ -175,4 +175,69 @@ def program_v1() -> list[HypothesisSpec]:
     ]
 
 
-PROGRAMS = {"v1": program_v1}
+# ---------------------------------------------------------------------------------------------
+# Exploration promotions (us_small_pit). Found by `quantlab research explore --label scan1` on the
+# TRAIN years only (2002-2012): 760 scan trials + 7 walk-forward model years = 767 looks. Registered
+# 2026-12-10 before any 2013-2018 data was loaded for them. Train statistics are selection, not
+# evidence: the pipeline adds post-discovery validation and walk-forward requirements.
+EXPLORATION_TRIALS_SCAN1 = 767
+US_MARKET_ID = "SHARADAR:118691"  # SPY in the Sharadar security master (market for beta/corr/rel_ret)
+
+
+def _ml_features() -> list[str]:
+    from quantlab.research.explore import DEFAULT_FEATURES
+    return [f.replace("market=MKT", f"market={US_MARKET_ID}") for f in DEFAULT_FEATURES if f != "price"]
+
+
+def program_exploration_v1() -> list[HypothesisSpec]:
+    tag = f"exploration:scan1:trials={EXPLORATION_TRIALS_SCAN1}"
+    q = (0.05, 0.2)
+    common = dict(universe="us_small_pit", strategy="quantile_portfolio", direction="long", instrument_type="equity",
+                  cost_profile="retail_smallcap", generated_by=tag, exploratory=True, family="exploration_us_small")
+    rv = {"feature": "rel_volume(n=20)", "side": "top", "rebalance_every": 21}
+    st = {"feature": "ret(h=5)", "side": "bottom", "rebalance_every": 5}
+    ml = {"features": _ml_features(), "horizon": 21, "sample_every": 5, "rebalance_every": 21, "min_train_years": 4,
+          "side": "top", "seed": 0}
+    return [
+        HypothesisSpec(
+            name="explore_small_rel_volume_top_decile_21d",
+            question="Do small caps with unusually high recent volume outperform over the next month?",
+            statement="An equal-weighted portfolio of the top 10% of us_small_pit members by 20-day relative "
+                      "volume, rebalanced every 21 sessions at the next open, earns a positive mean net return "
+                      "per holding that beats random holdings in the same universe and period.",
+            mechanism=Mechanism.BEHAVIORAL,
+            rationale="High-volume return premium (Gervais, Kaniel & Mingelgrin 2001): attention raises later "
+                      "demand. Strongest and most stable scan1 signal (IC t 7.7 at 21d, 11/11 years same sign); "
+                      "top decile +0.25%/21d over the universe before costs.",
+            params={**rv, "quantile": 0.1}, param_neighbors=[{**rv, "quantile": x} for x in q],
+            holding_period=21, **common),
+        HypothesisSpec(
+            name="explore_small_st_reversal_bottom_decile_5d",
+            question="Do last week's biggest small-cap losers outperform next week?",
+            statement="An equal-weighted portfolio of the bottom 10% of us_small_pit members by 5-day return, "
+                      "rebalanced every 5 sessions at the next open, earns a positive mean net return per "
+                      "holding that beats random holdings in the same universe and period.",
+            mechanism=Mechanism.LIQUIDITY,
+            rationale="Short-term reversal as compensation for liquidity provision (Lehmann 1990; Nagel 2012). "
+                      "scan1: IC t -5.1 at 5d, 10/11 years; bottom decile +0.15%/5d over the universe before "
+                      "costs — likely below weekly round-trip costs, tested to measure that.",
+            params={**st, "quantile": 0.1}, param_neighbors=[{**st, "quantile": x} for x in q],
+            holding_period=5, **common),
+        HypothesisSpec(
+            name="explore_small_gbm_composite_top_decile_21d",
+            question="Does a yearly-refit gradient-boosting model of 37 price/volume features pick small caps "
+                     "that outperform over the next month?",
+            statement="An equal-weighted portfolio of the top 10% of us_small_pit members by the prediction of a "
+                      "gradient-boosted model of the 21-day forward-return rank (refit every January on earlier "
+                      "data only), rebalanced every 21 sessions, earns a positive mean net return per holding "
+                      "that beats random holdings in the same universe and period.",
+            mechanism=Mechanism.BEHAVIORAL,
+            rationale="Combining weak cross-sectional signals (Gu, Kelly & Xiu 2020). scan1 walk-forward inside "
+                      "train: out-of-sample IC 0.006-0.059 every year 2006-2012, top decile above median in 6 "
+                      "of 7 years.",
+            params={**ml, "quantile": 0.1}, param_neighbors=[{**ml, "quantile": x} for x in q],
+            holding_period=21, **{**common, "strategy": "model_portfolio"}),
+    ]
+
+
+PROGRAMS = {"v1": program_v1, "exploration_v1": program_exploration_v1}

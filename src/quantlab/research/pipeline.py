@@ -100,9 +100,14 @@ class ResearchPipeline:
 
     def _warmup_end(self, spec: HypothesisSpec) -> pd.Timestamp:
         """First session at which every feature the strategy uses has enough history."""
-        specs = [c[0] for c in spec.params.get("conditions", [])] + ([spec.params["feature"]] if "feature" in spec.params else [])
+        specs = ([c[0] for c in spec.params.get("conditions", [])] + ([spec.params["feature"]] if "feature" in spec.params else [])
+                 + list(spec.params.get("features", [])))
         lb = max([get_feature(f).lookback for f in specs], default=0)
-        return self.all_sessions[min(lb + 1, len(self.all_sessions) - 1)]
+        start = self.all_sessions[min(lb + 1, len(self.all_sessions) - 1)]
+        if "min_train_years" in spec.params:  # a fitted model trades only from its first fit
+            first_fit = pd.Timestamp(f"{self.all_sessions[0].year + int(spec.params['min_train_years'])}-01-01")
+            start = max(start, self.all_sessions[min(self.all_sessions.searchsorted(first_fit), len(self.all_sessions) - 1)])
+        return start
 
     def _partition(self, run: StrategyRun, name: str, panel, spec, fwd, bh_daily) -> dict:
         a, b = self.bounds[name]
@@ -254,7 +259,7 @@ class ResearchPipeline:
     def _lookahead_check(self, panel, spec: HypothesisSpec) -> dict[str, list[str]]:
         """Automatic truncation test on every feature the hypothesis uses (dates where it failed)."""
         out = {}
-        for f in self._condition_features(spec):
+        for f in self._condition_features(spec) + list(spec.params.get("features", [])):
             try:
                 out[f] = [str(t.date()) for t in check_no_lookahead(get_feature(f), panel, n_checks=4, seed=self.seed)]
             except ValueError as e:  # panel too short to test: record, don't guess
