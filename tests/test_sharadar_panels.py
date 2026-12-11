@@ -54,3 +54,19 @@ def test_fundamentals_known_from_session_after_filing_and_go_stale():
     assert gp.iloc[: a + 1].isna().all()
     assert (gp.iloc[a + 1: b + 1] == 1.0).all()           # ARQ row ignored; new filing not yet known on its date
     assert (gp.iloc[b + 1: b + 17] == 2.0).all() and gp.iloc[b + 17:].isna().all()  # known session + max_age, then stale
+
+
+def test_accounting_signals_use_prior_year_filing_only():
+    sf1 = pd.DataFrame({
+        "ticker": ["A", "A", "A"], "dimension": ["ART"] * 3,
+        "calendardate": ["2009-12-31", "2010-09-30", "2010-12-31"],
+        "date": ["2010-02-20", "2010-11-05", "2011-02-20"],
+        "assets": [100.0, 110.0, 120.0], "netinccmn": [5.0, 6.0, 9.0], "ncfo": [4.0, 7.0, 12.0],
+        "debt": [50.0, 50.0, 40.0], "currentratio": [1.0, 1.1, 1.5], "grossmargin": [0.3, 0.3, 0.35],
+        "assetturnover": [1.0, 1.0, 1.1], "equity": [40.0, 45.0, 50.0]})
+    m = sp.accounting_signals(sf1).set_index("calendardate")
+    assert np.isnan(m.loc["2009-12-31", "fscore8"]) and np.isnan(m.loc["2010-09-30", "fscore8"])  # no prior year
+    r = m.loc["2010-12-31"]
+    assert r["fscore8"] == 8  # all eight signals improve vs 2009-12-31
+    assert np.isclose(r["asset_growth"], 0.2)
+    assert np.isclose(r["accruals"], (9 - 12) / 110)

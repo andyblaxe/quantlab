@@ -1,0 +1,56 @@
+# Value-investing track: how to study it without fitting the past
+
+_Written 2026-12-11, before any value-track result was computed._
+
+## The problem
+
+We have already seen how value did here. H-000037 (cheapest large caps by earnings yield) made
+money in 2002-2012 and lost in 2013-2018, and H-000038 (profitable + cheap) did the same. Any
+value idea chosen *now* is at risk of being picked because it would have avoided that 2013-2018
+loss. That is fitting the past, even with nobody tuning a parameter.
+
+## Rules for the value track
+
+1. **Only ideas published before 2013.** Their authors could not have seen our validation years
+   (2013-2018) or the untouched test (2019+). Papers written after value's 2007-2020 slump
+   (e.g. intangible-adjusted book value, 2020-2022) were designed to explain that slump, so on our
+   data they would be judged on the very period that inspired them. They are excluded.
+2. **Parameters come from the papers, not from our data.** The same quintiles, holding periods,
+   score cut-offs and value measure (book-to-market, the original Fama-French definition). Our
+   only choices are project conventions used everywhere: large caps, quarterly rebalancing
+   (monthly when momentum is involved), and an SPY hedge.
+3. **Every variant we considered is written down.** There were three. The two that can be tested
+   are registered in one family, and the multiple-testing correction covers them. The third is
+   recorded below with the reason, decided before any return was seen. Nothing is evaluated and
+   then quietly dropped.
+4. **Flagged as informed.** `generated_by` marks them as chosen after H-000037's results. A pass
+   on 2013-2018 is therefore weaker evidence than usual, and the one-time 2019+ test is the
+   verdict.
+5. **Pass rules unchanged.** Same thresholds as every other hypothesis; nothing loosened.
+
+## The ideas
+
+| Idea | Source | Why it might hold up where plain value failed |
+|---|---|---|
+| Value + momentum | Asness 1997; Asness, Moskowitz & Pedersen 2013 | Cheap stocks that have started rising, not falling knives. The two effects are negatively correlated, so the mix is steadier. |
+| ~~Value only when the value spread is wide~~ (not registered, see below) | Asness, Friedman, Krail & Liew 2000; Cohen, Polk & Vuolteenaho 2003 | Value tends to pay most when cheap stocks are unusually cheap relative to expensive ones. Uses only past spreads to decide. |
+| Piotroski F-score | Piotroski 2000 | Among cheap stocks, buy only financially improving ones (profits, cash flow, less debt, no new shares). Filters out value traps. |
+
+**Value-spread timing was considered and not registered (decided before any return was computed).**
+Its signal compares today's spread with the spread's own history, and our history starts in 2001.
+A data check (no returns) showed the spread above its 2001-onwards median continuously from 2008 to
+2018. In those years the "timed" book would be plain value, already tested as H-000037. The papers
+measured the spread against decades of history, which we do not have. Changing its rules until it
+switched more often would be fitting, so it is recorded as untestable here instead. (The generic
+`gate` option it needed is kept in `quantile_portfolio`.)
+
+**Piotroski is thin:** the cheapest fifth of large caps with F-score 8-9 is 4-24 stocks at a time.
+The paper's cut-offs are kept; the neighbours (F >= 7, F = 9) show how sensitive that is.
+
+## New non-value ideas registered alongside
+
+All three are accounting signals, published before 2013, tested on large caps, rebalanced
+quarterly, and SPY-hedged: low net share issuance (buybacks; Daniel & Titman 2006; Pontiff &
+Woodgate 2008), low asset growth (Cooper, Gulen & Schill 2008) and low accruals (Sloan 1996).
+Published anomalies lose about a third of their returns after publication (McLean & Pontiff 2016),
+so expectations should be modest.

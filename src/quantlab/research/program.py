@@ -366,6 +366,95 @@ def program_sharadar_fundamentals_v1() -> list[HypothesisSpec]:
 
 
 # ---------------------------------------------------------------------------------------------
+# Value track and accounting signals (owner request 2026-12-11; protocol docs/VALUE_PROTOCOL.md).
+# Registered before any return was computed. Value ideas are flagged as informed by H-000037.
+def program_value_accounting_v1() -> list[HypothesisSpec]:
+    hedge = {"hedge": US_MARKET_ID, "hedge_ratio": 1.0}
+    common = dict(universe="us_large_pit", direction="long_short", cost_profile="retail_largecap",
+                  data_requirements=["bars_daily", "sharadar_sf1"])
+    value_tag = "value_track:pre2013_literature:informed_by=H-000037"
+    vm = {"feature": "value_momentum", "side": "top", "rebalance_every": 21, **hedge}
+
+    def pio(f):
+        return {"conditions": [["bm_rank_large", ">", 0.8], ["piotroski", ">", f]], "rebalance_every": 63, **hedge}
+
+    def acc(feat):
+        return {"feature": feat, "side": "bottom", "rebalance_every": 63, **hedge}
+
+    def acc_statement(what):
+        return (f"An equal-weighted portfolio of the bottom 20% of us_large_pit members by {what}, using only "
+                "information known at the time, rebalanced every 63 sessions at the next open and short SPY "
+                "equal to the long notional, earns a positive mean net return per holding (name minus SPY, after "
+                "costs and borrow) that beats equally hedged random holdings of us_large_pit members.")
+
+    return [
+        HypothesisSpec(
+            name="value_large_value_momentum_21d",
+            question="Do large caps that are both cheap (book-to-market) and rising (12-1 month momentum) beat the "
+                     "market?",
+            statement="An equal-weighted portfolio of the top 20% of us_large_pit members by the average of their "
+                      "book-to-market and 12-1 month momentum percentile ranks, rebalanced every 21 sessions at the "
+                      "next open and short SPY equal to the long notional, earns a positive mean net return per "
+                      "holding (name minus SPY, after costs and borrow) that beats equally hedged random holdings of "
+                      "us_large_pit members.",
+            mechanism=Mechanism.BEHAVIORAL,
+            rationale="Value and momentum are each rewarded and negatively correlated, so a combined rank avoids "
+                      "cheap stocks that are still falling (Asness 1997; Asness, Moskowitz & Pedersen 2013, data "
+                      "to 2011). 50/50 weights as in the paper; monthly rebalancing because momentum decays.",
+            family="value", strategy="quantile_portfolio", params={**vm, "quantile": 0.2},
+            param_neighbors=[{**vm, "quantile": x} for x in (0.1, 0.3)], holding_period=21,
+            generated_by=value_tag, **common),
+        HypothesisSpec(
+            name="value_large_piotroski_fscore_63d",
+            question="Among the cheapest large caps, do the financially strongest (Piotroski F-score 8-9) beat the "
+                     "market?",
+            statement="An equal-weighted portfolio of us_large_pit members in the cheapest fifth by book-to-market "
+                      "(among the 1,000 largest stocks) with a Piotroski F-score of 8 or 9, rebalanced every 63 "
+                      "sessions at the next open and short SPY equal to the long notional, earns a positive mean net "
+                      "return per holding (name minus SPY, after costs and borrow) that beats equally hedged random "
+                      "holdings of us_large_pit members.",
+            mechanism=Mechanism.BEHAVIORAL,
+            rationale="Piotroski (2000): within high book-to-market stocks, nine simple accounting signals separate "
+                      "improving firms from value traps; high-score firms beat low-score ones. Score cut-off (8-9) "
+                      "and the cheapest-fifth screen are the paper's. Thin: 4-24 names at a time.",
+            family="value", strategy="threshold_portfolio", params=pio(7.5),
+            param_neighbors=[pio(6.5), pio(8.5)], holding_period=63, generated_by=value_tag, **common),
+        HypothesisSpec(
+            name="acct_large_low_issuance_63d",
+            question="Do large caps that bought back shares (low net issuance) beat the market?",
+            statement=acc_statement("composite share issuance over the last 252 sessions (market-cap growth minus "
+                                    "total return; buybacks lowest)"),
+            mechanism=Mechanism.BEHAVIORAL,
+            rationale="Firms issue shares when overvalued and buy back when undervalued; markets under-react "
+                      "(Ikenberry, Lakonishok & Vermaelen 1995; Daniel & Titman 2006; Pontiff & Woodgate 2008).",
+            family="accounting", strategy="quantile_portfolio", params={**acc("issuance(n=252)"), "quantile": 0.2},
+            param_neighbors=[{**acc("issuance(n=252)"), "quantile": x} for x in (0.1, 0.3)], holding_period=63,
+            **common),
+        HypothesisSpec(
+            name="acct_large_low_asset_growth_63d",
+            question="Do large caps that grew their assets least beat the market?",
+            statement=acc_statement("year-over-year total asset growth from the latest filing"),
+            mechanism=Mechanism.BEHAVIORAL,
+            rationale="Fast-growing firms (acquisitions, capex, issuance) subsequently under-perform and slow growers "
+                      "out-perform (Cooper, Gulen & Schill 2008); consistent with over-extrapolation of growth and "
+                      "with investment-based asset pricing.",
+            family="accounting", strategy="quantile_portfolio", params={**acc("asset_growth"), "quantile": 0.2},
+            param_neighbors=[{**acc("asset_growth"), "quantile": x} for x in (0.1, 0.3)], holding_period=63,
+            **common),
+        HypothesisSpec(
+            name="acct_large_low_accruals_63d",
+            question="Do large caps whose earnings are backed by cash (low accruals) beat the market?",
+            statement=acc_statement("accruals: (net income - operating cash flow) / average assets"),
+            mechanism=Mechanism.BEHAVIORAL,
+            rationale="Earnings made of accruals are less persistent than cash earnings, and investors fail to "
+                      "tell them apart (Sloan 1996; cash-flow measure per Hribar & Collins 2002).",
+            family="accounting", strategy="quantile_portfolio", params={**acc("accruals"), "quantile": 0.2},
+            param_neighbors=[{**acc("accruals"), "quantile": x} for x in (0.1, 0.3)], holding_period=63,
+            **common),
+    ]
+
+
+# ---------------------------------------------------------------------------------------------
 # House of Representatives purchase disclosures (owner proposal, 2026-12; data: DATA_GAPS.md G9).
 # Disclosures start in 2014, after the project's train_end, so these hypotheses carry their own split
 # inside the development window (owner decision 2026-12-10): train 2014-2016, validation 2017-2018;
@@ -415,4 +504,5 @@ def program_congress_v1() -> list[HypothesisSpec]:
 
 
 PROGRAMS = {"v1": program_v1, "exploration_v1": program_exploration_v1, "congress_v1": program_congress_v1,
-            "exploration_v2": program_exploration_v2, "sharadar_fundamentals_v1": program_sharadar_fundamentals_v1}
+            "exploration_v2": program_exploration_v2, "sharadar_fundamentals_v1": program_sharadar_fundamentals_v1,
+            "value_accounting_v1": program_value_accounting_v1}

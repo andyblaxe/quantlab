@@ -107,6 +107,50 @@ def distinct_buyer_panel(events: pd.DataFrame, index: pd.DatetimeIndex, columns:
 # SF1: as-reported trailing-twelve-month fundamentals
 # ------------------------------------------------------------------------------------------------
 
+ACCOUNTING_SOURCE_COLUMNS = ["calendardate", "equity", "netinccmn", "ncfo", "debt", "currentratio", "grossmargin",
+                             "assetturnover"]
+ACCOUNTING_FIELDS = {"equity": "f_equity", "fscore8": "f_fscore8", "asset_growth": "f_asset_growth",
+                     "accruals": "f_accruals"}
+
+
+def accounting_signals(sf1: pd.DataFrame) -> pd.DataFrame:
+    """Year-over-year accounting signals for each as-reported TTM (``ART``) filing, using only that
+    filing and the same company's filing for the period one year earlier (same standardized
+    ``calendardate`` minus one year), both known by the later filing date.
+
+    * ``fscore8``: Piotroski (2000) F-score without its equity-issuance signal (added from market
+      data by the ``piotroski`` feature, because SF1 share counts are not split-adjusted): ROA > 0,
+      CFO > 0, ROA up, CFO > net income, leverage (debt/assets) down, current ratio up, gross
+      margin up, asset turnover up. NaN without a prior-year filing.
+    * ``asset_growth``: assets / prior-year assets - 1 (Cooper, Gulen & Schill 2008).
+    * ``accruals``: (net income - operating cash flow) / average assets (Sloan 1996, cash-flow form).
+    """
+    a = sf1[sf1["dimension"] == "ART"].copy()
+    a["calendardate"] = pd.to_datetime(a["calendardate"])
+    a["date"] = pd.to_datetime(a["date"])
+    a = a.sort_values("date").drop_duplicates(["ticker", "calendardate"], keep="first")  # original filing
+    prev = a[["ticker", "calendardate", "date", "assets", "netinccmn", "debt", "currentratio", "grossmargin",
+              "assetturnover"]].copy()
+    prev["calendardate"] = prev["calendardate"] + pd.DateOffset(years=1)
+    m = a.merge(prev, on=["ticker", "calendardate"], how="left", suffixes=("", "_p"))
+    late = m["date_p"] > m["date"]  # prior-year filing not yet known (should not happen): treat as missing
+    m.loc[late, [c for c in m.columns if c.endswith("_p")]] = np.nan
+    with np.errstate(divide="ignore", invalid="ignore"):
+        assets = m["assets"].where(m["assets"] > 0)
+        assets_p = m["assets_p"].where(m["assets_p"] > 0)
+        roa, roa_p = m["netinccmn"] / assets, m["netinccmn_p"] / assets_p
+        lev, lev_p = m["debt"] / assets, m["debt_p"] / assets_p
+        has_p = assets_p.notna()
+        sig = pd.concat([roa > 0, m["ncfo"] > 0, roa > roa_p, m["ncfo"] > m["netinccmn"], lev < lev_p,
+                         m["currentratio"] > m["currentratio_p"], m["grossmargin"] > m["grossmargin_p"],
+                         m["assetturnover"] > m["assetturnover_p"]], axis=1)
+        m["fscore8"] = sig.sum(axis=1).astype("float32").where(has_p)
+        m["asset_growth"] = (assets / assets_p - 1.0)
+        m["accruals"] = (m["netinccmn"] - m["ncfo"]) / ((assets + assets_p) / 2)
+    return m
+
+
+
 def fundamental_panels(sf1: pd.DataFrame, ticker_to_id: dict[str, str], index: pd.DatetimeIndex,
                        columns: pd.Index, fields: dict[str, str] = FUNDAMENTAL_FIELDS,
                        max_age: int = MAX_FUNDAMENTAL_AGE) -> dict[str, pd.DataFrame]:

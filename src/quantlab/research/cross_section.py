@@ -64,8 +64,23 @@ def quantile_portfolio(panel, params, symbols, cache) -> pd.DataFrame:
     if spec not in cache:
         cache[spec] = get_feature(spec).compute(panel)
     x = cache[spec].reindex(columns=symbols)
-    return select_weights(x, _eligible_frame(cache, panel, symbols), float(params.get("quantile", 0.1)),
-                          params.get("side", "top"), int(params.get("rebalance_every", 21)))
+    w = select_weights(x, _eligible_frame(cache, panel, symbols), float(params.get("quantile", 0.1)),
+                       params.get("side", "top"), int(params.get("rebalance_every", 21)))
+    return _apply_gate(w, panel, params, cache)
+
+
+def _apply_gate(w: pd.DataFrame, panel, params, cache) -> pd.DataFrame:
+    """Optional market-level gate (``params['gate']``: conditions as in threshold_portfolio, true
+    for at least one security): on a rebalance row where it is off, the book goes to cash."""
+    if not params.get("gate"):
+        return w
+    from quantlab.research.strategies import _conditions_mask
+
+    on = _conditions_mask(panel, params["gate"], cache).reindex(index=w.index).fillna(False).any(axis=1)
+    decide = w.notna().any(axis=1)
+    w = w.copy()
+    w.loc[decide & ~on] = 0.0
+    return w
 
 
 def threshold_portfolio(panel, params, symbols, cache) -> pd.DataFrame:

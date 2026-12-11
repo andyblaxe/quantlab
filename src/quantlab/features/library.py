@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from quantlab.calendar import get_calendar
-from quantlab.features.base import Panel, feature_family
+from quantlab.features.base import Panel, feature_family, get_feature
 
 ANN = 252
 
@@ -342,6 +342,118 @@ def _quality_value():
         gp, ey = _gross_prof()(p), _earn_yield()(p)
         ok = gp.notna() & ey.notna()
         return ((gp.where(ok).rank(axis=1, pct=True) + ey.where(ok).rank(axis=1, pct=True)) / 2)
+    return f
+
+
+def _largest(p, n: int = 1000) -> pd.DataFrame:
+    """The n largest securities by the market cap known at each session (approximates us_large_pit,
+    for features that need a cross-section of large caps)."""
+    m = p["market_cap"].reindex_like(p["close"])
+    return m.rank(axis=1, ascending=False, method="first") <= n
+
+
+@feature_family("book_to_market", defaults={}, lookback=lambda q: 0, category="fundamental",
+                inputs=("f_equity", "market_cap"),
+                description="Book-to-market (Fama-French value): book equity from the latest as-reported "
+                            "TTM filing known at the session / last month-end market cap. NaN if equity <= 0.")
+def _book_to_market():
+    def f(p):
+        _need(p, "f_equity", "market_cap")
+        e, m = p["f_equity"], p["market_cap"]
+        return (e.where(e > 0) / m.where(m > 0)).reindex_like(p["close"])
+    return f
+
+
+@feature_family("bm_rank_large", defaults={}, lookback=lambda q: 0, category="fundamental",
+                inputs=("f_equity", "market_cap"),
+                description="Percentile rank of book_to_market among the 1,000 largest stocks that session "
+                            "(NaN outside them).")
+def _bm_rank_large():
+    def f(p):
+        return _book_to_market()(p).where(_largest(p)).rank(axis=1, pct=True)
+    return f
+
+
+@feature_family("issuance", defaults={"n": 252}, lookback=lambda q: q["n"], category="fundamental",
+                inputs=("market_cap",),
+                description="Composite share issuance (Daniel & Titman 2006): log growth of market cap over n "
+                            "sessions minus the log total return. Positive = new shares issued, negative = "
+                            "buybacks. Split-proof because both sides move together in a split.")
+def _issuance(n):
+    def f(p):
+        _need(p, "market_cap")
+        m = p["market_cap"].reindex_like(p["close"])
+        m = m.where(m > 0)
+        c = p["close"].where(p["close"] > 0)
+        return np.log(m / m.shift(int(n))) - np.log(c / c.shift(int(n)))
+    return f
+
+
+@feature_family("piotroski", defaults={}, lookback=lambda q: 252, category="fundamental",
+                inputs=("f_fscore8", "market_cap"),
+                description="Piotroski (2000) F-score, 0-9: eight accounting signals from the latest filing vs "
+                            "the prior year (panel f_fscore8) plus one point for no net share issuance over the "
+                            "last 252 sessions (issuance <= 0).")
+def _piotroski():
+    def f(p):
+        _need(p, "f_fscore8")
+        iss = _issuance(252)(p)
+        return p["f_fscore8"].reindex_like(p["close"]) + (iss <= 0).astype("float32").where(iss.notna())
+    return f
+
+
+@feature_family("value_momentum", defaults={}, lookback=lambda q: 252, category="fundamental",
+                inputs=("f_equity", "market_cap"),
+                description="Value and momentum combined (Asness, Moskowitz & Pedersen 2013): average of the "
+                            "cross-sectional percentile ranks of book_to_market and 12-1 month momentum among "
+                            "stocks with both values.")
+def _value_momentum():
+    def f(p):
+        bm = _book_to_market()(p)
+        mo = get_feature("mom(lookback=252,skip=21)").compute(p)
+        ok = bm.notna() & mo.notna()
+        return (bm.where(ok).rank(axis=1, pct=True) + mo.where(ok).rank(axis=1, pct=True)) / 2
+    return f
+
+
+@feature_family("value_spread_high", defaults={"min_years": 3}, lookback=lambda q: 252 * q["min_years"],
+                category="fundamental", inputs=("f_equity", "market_cap"),
+                description="Market-level value-timing state (Asness et al. 2000; Cohen, Polk & Vuolteenaho "
+                            "2003): 1 when today's value spread among the 1,000 largest stocks, log(median "
+                            "book-to-market of the cheapest fifth / median of the most expensive fifth), is "
+                            "above the median of all its earlier values (at least min_years of history), else "
+                            "0. Same value for every security.")
+def _value_spread_high(min_years):
+    def f(p):
+        bm = _book_to_market()(p).where(_largest(p))
+        r = bm.rank(axis=1, pct=True)
+        spread = np.log(bm.where(r > 0.8).median(axis=1) / bm.where(r <= 0.2).median(axis=1))
+        past_med = spread.expanding(min_periods=int(252 * min_years)).median().shift(1)
+        state = (spread > past_med).astype("float32").where(past_med.notna() & spread.notna())
+        return pd.DataFrame(np.repeat(state.to_numpy()[:, None], p["close"].shape[1], axis=1),
+                            index=p["close"].index, columns=p["close"].columns)
+    return f
+
+
+@feature_family("asset_growth", defaults={}, lookback=lambda q: 0, category="fundamental",
+                inputs=("f_asset_growth",),
+                description="Year-over-year total asset growth from the latest filing known (Cooper, Gulen & "
+                            "Schill 2008).")
+def _asset_growth():
+    def f(p):
+        _need(p, "f_asset_growth")
+        return p["f_asset_growth"].reindex_like(p["close"])
+    return f
+
+
+@feature_family("accruals", defaults={}, lookback=lambda q: 0, category="fundamental",
+                inputs=("f_accruals",),
+                description="Accruals (Sloan 1996, cash-flow form): (net income - operating cash flow) / "
+                            "average assets, latest filing known.")
+def _accruals():
+    def f(p):
+        _need(p, "f_accruals")
+        return p["f_accruals"].reindex_like(p["close"])
     return f
 
 

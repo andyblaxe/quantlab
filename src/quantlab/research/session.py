@@ -270,8 +270,13 @@ def add_sharadar_fundamental_panels(data: ResearchData, s: Settings, ticker_to_i
         data.dataset_hashes["sharadar_sf2"] = sp.file_tag(sf2)
     sf1 = sp.latest_bulk(cache, "SF1")
     if sf1 is not None:
-        raw = sp.read_bulk_columns(sf1, ["ticker", "dimension", "date", *sp.FUNDAMENTAL_FIELDS])
+        raw = sp.read_bulk_columns(sf1, ["ticker", "dimension", "date", *sp.FUNDAMENTAL_FIELDS,
+                                         *[c for c in sp.ACCOUNTING_SOURCE_COLUMNS if c not in sp.FUNDAMENTAL_FIELDS]])
         data.panel.update(sp.fundamental_panels(raw, ticker_to_id, idx, cols))
+        acc = sp.accounting_signals(raw)
+        del raw
+        data.panel.update(sp.fundamental_panels(acc.assign(dimension="ART"), ticker_to_id, idx, cols,
+                                                fields=sp.ACCOUNTING_FIELDS))
         data.dataset_hashes["sharadar_sf1"] = sp.file_tag(sf1)
 
 

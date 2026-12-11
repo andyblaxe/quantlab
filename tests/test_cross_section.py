@@ -212,3 +212,25 @@ def test_threshold_portfolio_hedge(data):
                        syms, get_cost_model("retail_largecap"), holding=21)
     assert len(run.trades) > 50 and h not in set(run.trades["symbol"])
     assert 1.5 < run.meta["avg_gross_exposure"] <= 2.0 + 1e-9
+
+
+def test_gate_sends_the_book_to_cash_when_off(data):
+    syms = _syms(data)
+    idx = data.panel["close"].index
+    gate_panel = pd.DataFrame(0.0, index=idx, columns=syms)
+    gate_panel.iloc[: len(idx) // 2] = 1.0
+    panel = {**data.panel, "gate_x": gate_panel}
+    from quantlab.features.base import feature_family
+    import quantlab.features.base as fb
+    if "gate_x_test" not in fb.FAMILIES:
+        @feature_family("gate_x_test", defaults={}, lookback=lambda q: 0, category="test", inputs=("gate_x",),
+                        description="test gate")
+        def _g():
+            return lambda p: p["gate_x"]
+    params = {"feature": "ret(h=5)", "side": "bottom", "quantile": 0.1, "rebalance_every": 21,
+              "gate": [["gate_x_test", ">", 0.5]]}
+    w = cs.quantile_portfolio(panel, params, syms, {})
+    set_rows = w.notna().any(axis=1)
+    first, second = set_rows & (np.arange(len(idx)) < len(idx) // 2), set_rows & (np.arange(len(idx)) >= len(idx) // 2)
+    assert np.allclose(w[first].sum(axis=1), 1.0)
+    assert (w[second].fillna(0) == 0).all().all() and second.sum() > 10
