@@ -121,6 +121,23 @@ screening (first strategies to do so since H-000004) and then lost in validation
 decline of value. New code: `data/sharadar_panels.py` (SF2/SF1 point-in-time panels), features
 `insider_buyers`, `gross_prof`, `earn_yield`, `quality_value`.
 
+**Program 6 (2026-12-11, owner request): value track + accounting signals, H-000039…43, all
+REJECTED at screening; untouched test not opened.** Protocol `docs/VALUE_PROTOCOL.md` (pre-2013
+literature, papers' parameters, value ideas flagged informed by H-000037; value-spread timing
+recorded as untestable on 2001+ history before any return). Large caps, SPY-hedged.
+
+| ID | Hypothesis | Train (net/holding, Sharpe, p HAC / random) | Validation 2013–18 | Result |
+|---|---|---|---|---|
+| H-000039 | top 20% value+momentum rank, monthly | +0.17%, 0.28, 0.15 / 0.69 | −0.43%, −0.94, 0.99 / 0.92 | REJECTED (screen: p) |
+| H-000040 | cheapest fifth B/M with Piotroski F ≥ 8, quarterly | +1.78%, 0.47, 0.06 / 0.07 | −1.01%, −0.57, 0.94 / 0.25 | REJECTED (screen: p, narrowly) |
+| H-000041 | bottom 20% composite issuance (buybacks) | +0.69%, 0.37, 0.03 / 0.89 | +0.04%, 0.01, 0.49 / 0.00 | REJECTED (screen: random p) |
+| H-000042 | bottom 20% asset growth | +0.49%, 0.25, 0.18 / 0.84 | −0.81%, −0.61, 0.94 / 0.52 | REJECTED (screen: p) |
+| H-000043 | bottom 20% accruals | +1.08%, 0.48, 0.05 / 0.21 | −0.67%, −0.40, 0.82 / 0.45 | REJECTED (screen: p, narrowly) |
+
+Reading: neither value fix worked in large caps; every accounting signal's excess over SPY in
+2002–12 was mostly the equal-weight effect (no better than random large caps), and all but buybacks
+lost in 2013–18. Published large-cap anomalies have not survived here.
+
 **Status page:** `quantlab status-page --serve` → http://127.0.0.1:8766 (also `/status` in the main
 dashboard). Shows running work with progress (activity log `data/status/activity.json`, written by
 `quantlab activity …` and by `research evaluate`), the intraday backfill, the research funnel, and

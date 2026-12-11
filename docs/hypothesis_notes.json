@@ -30,6 +30,12 @@
       "ids": "H-000033..H-000038",
       "data": "Sharadar SF2 Form 4 insider trades (2008+) and SF1 as-reported financials, dated by SEC filing; each book hedged with SPY or IWM",
       "summary": "Two kinds of information most price-based traders don't use: executives buying their own company's stock, and how profitable and cheap a company is from its filed accounts. Both trade rarely (monthly or quarterly), which keeps costs low, the main lesson from earlier programs. Result: all six rejected. Every version made money in 2002-2012 (2008-2012 for insiders) and none kept making it in 2013-2018."
+    },
+    {
+      "name": "Program 6: value track and accounting signals",
+      "ids": "H-000039..H-000043",
+      "data": "Sharadar SF1 filings (book value, Piotroski signals, asset growth, accruals) and market caps; large caps, SPY-hedged",
+      "summary": "Two value ideas chosen under a no-fitting protocol (docs/VALUE_PROTOCOL.md: only pre-2013 research, the papers' own settings, flagged as informed by H-000037), plus three accounting signals: buybacks, slow asset growth and cash-backed earnings. Result: all five rejected at the first check; two (Piotroski, accruals) only narrowly, and all five lost money in 2013-2018 except buybacks, which broke even."
     }
   ],
   "notes": {
@@ -107,6 +113,21 @@
     },
     "H-000038": {
       "why": "The strongest result of all 38 ideas in 2002-2012: profitable-and-cheap large caps beat SPY by about 5.7% a year after costs with low volatility (7%), Sharpe 0.84, p 0.001, and it even survived the correction for testing many ideas (q 0.01). It then failed in 2013-2018: -0.37% a quarter after costs, Sharpe -0.28. The profitability half helped but could not offset value's collapse. It also missed the bar for the luckiest-of-38 test (0.75 vs 0.95) and depended on its best holdings."
+    },
+    "H-000039": {
+      "why": "Cheap-and-rising large caps barely beat SPY in 2002-2012 (+0.17% a month after costs, about 2% a year) and did no better than random large caps (p 0.69). In 2013-2018 they lost 0.43% a month (Sharpe -0.94). Momentum did not rescue value here: in large US stocks over these years the combination added nothing that random picks didn't."
+    },
+    "H-000040": {
+      "why": "The closest call of this batch. Cheap large caps with strong finances (F-score 8-9) beat SPY by +1.78% a quarter after costs in 2002-2012, and beat random large caps by +0.87% a quarter, but both tests just missed (p 0.059 and 0.067, the bar is 0.05). It holds only a handful of stocks, so results swing a lot, and half the profit came from one year. In 2013-2018 it lost 1.01% a quarter. Piotroski's own results were strongest in small, neglected stocks; among large caps the effect looks too weak to separate from luck."
+    },
+    "H-000041": {
+      "why": "Companies buying back shares beat SPY in 2002-2012 (+0.69% a quarter, HAC p 0.03), but no more than random large caps did (p 0.89): the gain was the equal-weight effect again, not buybacks. Oddly, in 2013-2018 the picture flipped: buyback stocks did beat random large caps (+0.49% a quarter before costs, p 0.003) but only broke even against SPY. Not consistent enough to trust either way."
+    },
+    "H-000042": {
+      "why": "Slow-growing companies made +0.49% a quarter over SPY in 2002-2012, no better than random large caps (p 0.84), and lost 0.81% a quarter in 2013-2018. The asset-growth effect was strongest in small stocks in the original research; in large caps here it is not visible."
+    },
+    "H-000043": {
+      "why": "Companies with cash-backed earnings (low accruals) beat SPY by +1.08% a quarter after costs in 2002-2012, but narrowly failed (HAC p 0.052) and did not clearly beat random large caps (p 0.21). In 2013-2018 it lost 0.67% a quarter. Consistent with research showing the accrual anomaly faded soon after it became well known in the early 2000s."
     }
   },
   "lineage": [
@@ -150,6 +171,28 @@
       ],
       "from_state": "30 rejected, 2 measurements",
       "outcome": "All six rejected. They share one pattern: each worked in the earlier period and stopped working in 2013-2018. Two (earnings yield and profitable-and-cheap) passed the first check, which no strategy had done since H-000004, then failed the second. This is exactly why the second check exists: a classic effect can look strong over ten years and then fade once it is widely known and traded."
+    },
+    {
+      "from": "H-000037..H-000038",
+      "to": "H-000039..H-000043",
+      "from_label": "value: worked to 2012, failed 2013-18",
+      "to_label": "value track + accounting",
+      "from_state": "rejected at the second check",
+      "title": "How we explore value without fitting the past",
+      "why": [
+        "Value (cheap stocks) passed the first check and then lost money in 2013-2018. You asked whether it can be studied further without bending ideas to fit that history.",
+        "Only ideas published before 2013 are allowed, so their authors could not have seen the years we judge them on. Newer papers that set out to explain value's slump are excluded: on our data they would be graded on the very period that inspired them.",
+        "Settings come from the papers (cheapest fifth, F-score of 8-9, 50/50 value and momentum), not from our data, and the value ideas are labelled as chosen after seeing H-000037.",
+        "Value + momentum buys cheap stocks that have started rising, avoiding cheap stocks that keep falling. Piotroski buys cheap stocks whose finances are improving, avoiding 'value traps'.",
+        "A third idea, buying value only when cheap stocks are unusually cheap, was dropped before any returns were computed: with history only from 2001, its signal stayed 'on' for all of 2008-2018, so it would just repeat plain value.",
+        "Alongside value, three accounting signals from pre-2013 research: companies buying back shares, companies growing their assets slowly, and companies whose earnings are backed by cash."
+      ],
+      "caveats": [
+        "Because we chose to look at value after seeing it fail, passing 2013-2018 would be weaker evidence than usual; the one-time 2019+ test would decide.",
+        "Published anomalies typically lose about a third of their returns after publication (McLean & Pontiff 2016).",
+        "Piotroski holds only 4-24 stocks at a time, so its results will be noisy."
+      ],
+      "outcome": "All five rejected. Neither fix for value worked: value + momentum was no better than random picks, and Piotroski narrowly missed in 2002-2012 (p 0.06) and lost money in 2013-2018. So the protocol did its job: it let us look at value again without moving the goalposts, and the answer is still no. Across 43 ideas, large-cap US stock-picking signals from published research have not survived 2013-2018."
     }
   ]
 }
