@@ -391,6 +391,24 @@ def _bm_rank_small():
     return f
 
 
+@feature_family("buffett_rank", defaults={"n": 252, "market": "SPY"}, lookback=lambda q: q["n"],
+                category="fundamental", inputs=("f_gp", "f_assets", "f_equity", "market_cap"),
+                description="Buffett-style composite (Frazzini, Kabiller & Pedersen, 'Buffett's Alpha', data to "
+                            "2011): among the 1,000 largest stocks with all three values, the average percentile "
+                            "rank of low beta (n-session daily beta to the market), quality (gross_prof) and "
+                            "cheapness (book_to_market). Higher = safer, more profitable, cheaper.")
+def _buffett_rank(n, market):
+    def f(p):
+        big = _largest(p)
+        b = _beta(n, market)(p).reindex_like(p["close"])
+        q = _gross_prof()(p)
+        v = _book_to_market()(p)
+        ok = big & b.notna() & q.notna() & v.notna()
+        return ((-b).where(ok).rank(axis=1, pct=True) + q.where(ok).rank(axis=1, pct=True)
+                + v.where(ok).rank(axis=1, pct=True)) / 3
+    return f
+
+
 @feature_family("issuance", defaults={"n": 252}, lookback=lambda q: q["n"], category="fundamental",
                 inputs=("market_cap",),
                 description="Composite share issuance (Daniel & Titman 2006): log growth of market cap over n "

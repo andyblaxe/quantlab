@@ -504,6 +504,36 @@ def program_smallcap_accounting_v1() -> list[HypothesisSpec]:
     ]
 
 
+# Program 8 (2026-12-12, owner request): a Buffett-style composite. Frazzini, Kabiller & Pedersen
+# ("Buffett's Alpha", NBER 2013, data to 2011) explain Berkshire's returns by cheap, high-quality, low-risk
+# stocks plus cheap leverage. Ingredients are pre-2013 (value; gross profitability, Novy-Marx 2010/13;
+# betting-against-beta, Frazzini & Pedersen 2010/14). Annual rebalancing reflects Buffett's long holding.
+# Hedge ratio 0.7 = the median beta (0.68) of the top-fifth book in a counts-only check, before returns,
+# so the book is roughly market-neutral as in the paper. Informed by H-000036/H-000038: flagged.
+def program_buffett_v1() -> list[HypothesisSpec]:
+    bf = {"feature": f"buffett_rank(n=252,market={US_MARKET_ID})", "side": "top", "rebalance_every": 252,
+          "hedge": US_MARKET_ID, "hedge_ratio": 0.7}
+    return [HypothesisSpec(
+        name="value_large_buffett_composite_252d",
+        question="Do large caps that are low-risk, highly profitable and cheap at once (the traits that explain "
+                 "Buffett's record) beat the market, held a year at a time?",
+        statement="An equal-weighted portfolio of the top 20% of us_large_pit members by the average of their "
+                  "percentile ranks of low 252-session beta, gross profitability and book-to-market, rebalanced "
+                  "every 252 sessions at the next open and short SPY equal to 0.7 x the long notional, earns a "
+                  "positive mean net return per holding (name minus 0.7 x SPY, after costs and borrow) that beats "
+                  "equally hedged random holdings of us_large_pit members.",
+        mechanism=Mechanism.BEHAVIORAL,
+        rationale="Buffett's Alpha (Frazzini, Kabiller & Pedersen; data to 2011): Berkshire's returns load on "
+                  "value, quality and betting-against-beta, levered ~1.6x. Leverage is not replicable at retail "
+                  "cost, so this tests the stock-selection part, market-neutral. Equal weights across the three "
+                  "traits (no fitting); top fifth and annual holding fixed in advance.",
+        family="value", strategy="quantile_portfolio", params={**bf, "quantile": 0.2},
+        param_neighbors=[{**bf, "quantile": x} for x in (0.1, 0.3)], holding_period=252,
+        universe="us_large_pit", direction="long_short", cost_profile="retail_largecap",
+        data_requirements=["bars_daily", "sharadar_sf1"],
+        generated_by="value_track:pre2013_literature:informed_by=H-000038")]
+
+
 # ---------------------------------------------------------------------------------------------
 # House of Representatives purchase disclosures (owner proposal, 2026-12; data: DATA_GAPS.md G9).
 # Disclosures start in 2014, after the project's train_end, so these hypotheses carry their own split
@@ -556,4 +586,5 @@ def program_congress_v1() -> list[HypothesisSpec]:
 PROGRAMS = {"v1": program_v1, "exploration_v1": program_exploration_v1, "congress_v1": program_congress_v1,
             "exploration_v2": program_exploration_v2, "sharadar_fundamentals_v1": program_sharadar_fundamentals_v1,
             "value_accounting_v1": program_value_accounting_v1,
-            "smallcap_accounting_v1": program_smallcap_accounting_v1}
+            "smallcap_accounting_v1": program_smallcap_accounting_v1,
+            "buffett_v1": program_buffett_v1}

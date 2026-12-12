@@ -71,3 +71,14 @@ large caps, and re-testing everything on a second universe would be a search acr
 Coverage check before registering (counts only, 2002-2018): ~1,500 small-cap members, ~95% with an
 accruals value. Cheap small caps with F-score 8-9: median ~10 names, at times only 1-2. Thin, as on
 large caps; the neighbours (F >= 7: ~40 names; F = 9: ~2) show the sensitivity.
+
+## Program 8: Buffett-style composite (H-000046, registered 2026-12-12)
+
+Frazzini, Kabiller & Pedersen (*Buffett's Alpha*, NBER 2013, data to 2011) found Berkshire's record
+is explained by buying cheap, high-quality, low-risk stocks and levering them about 1.6x with
+insurance float. Leverage at that cost is not available to us, so the test is the stock selection:
+the top fifth of large caps by the equal-weighted average rank of low beta (252 sessions), gross
+profitability and book-to-market, held a year at a time (Buffett holds for years). Every ingredient
+was published before 2013. The SPY hedge is 0.7x the long book: the median beta of that book was
+0.68 in a counts-only check (all members: 1.0), so a 1:1 hedge would have been a bet against the
+market. Fixed before any return was computed. Flagged as informed by H-000036 and H-000038.

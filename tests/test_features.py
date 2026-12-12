@@ -12,7 +12,7 @@ from quantlab.research.labels import forward_return
 
 
 def _spec_for(fam):
-    return fam + ("(market=SYNMKT)" if fam in ("beta", "corr", "rel_ret") else "")
+    return fam + ("(market=SYNMKT)" if fam in ("beta", "corr", "rel_ret", "buffett_rank") else "")
 
 
 @pytest.mark.parametrize("family", sorted(F.FAMILIES))
@@ -39,7 +39,7 @@ def test_every_feature_passes_truncation_test(family, small_panel):
         ev = (np.random.default_rng(2).random((len(idx), len(cols))) < 0.05).astype(float)
         panel = {**small_panel, **{f"insider_buyers_{n}": pd.DataFrame(ev, index=idx, columns=cols)
                                    for n in (21, 42, 63, 126)}}
-    if family in ("gross_prof", "earn_yield", "quality_value", "book_to_market", "bm_rank_large", "bm_rank_small", "issuance",
+    if family in ("gross_prof", "earn_yield", "quality_value", "book_to_market", "bm_rank_large", "bm_rank_small", "buffett_rank", "issuance",
                   "piotroski", "value_momentum", "value_spread_high", "asset_growth", "accruals"):
         import numpy as np
         import pandas as pd
