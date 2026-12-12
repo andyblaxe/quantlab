@@ -374,6 +374,23 @@ def _bm_rank_large():
     return f
 
 
+def _size_band(p, lo: int, hi: int) -> pd.DataFrame:
+    """Securities ranked lo..hi by the market cap known at each session (1 = largest)."""
+    m = p["market_cap"].reindex_like(p["close"])
+    r = m.rank(axis=1, ascending=False, method="first")
+    return (r >= lo) & (r <= hi)
+
+
+@feature_family("bm_rank_small", defaults={}, lookback=lambda q: 0, category="fundamental",
+                inputs=("f_equity", "market_cap"),
+                description="Percentile rank of book_to_market among stocks ranked 1,001-3,000 by market cap "
+                            "that session (approximates us_small_pit; NaN outside them).")
+def _bm_rank_small():
+    def f(p):
+        return _book_to_market()(p).where(_size_band(p, 1001, 3000)).rank(axis=1, pct=True)
+    return f
+
+
 @feature_family("issuance", defaults={"n": 252}, lookback=lambda q: q["n"], category="fundamental",
                 inputs=("market_cap",),
                 description="Composite share issuance (Daniel & Titman 2006): log growth of market cap over n "

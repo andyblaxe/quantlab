@@ -454,6 +454,56 @@ def program_value_accounting_v1() -> list[HypothesisSpec]:
     ]
 
 
+# Program 7 (2026-12-12): small-cap versions of the two large-cap accounting signals that came closest
+# (H-000040 Piotroski, p 0.06; H-000043 accruals, p 0.052). The original papers found both effects
+# strongest in small firms (Piotroski 2000: small, low-volume, low-coverage firms; Sloan 1996 and
+# Fama-French 2008: accruals across sizes, strongest in small). Same pre-2013 parameters as the large-cap
+# versions; universe us_small_pit, IWM hedge, small-cap costs. Informed by the large-cap results: flagged.
+def program_smallcap_accounting_v1() -> list[HypothesisSpec]:
+    hedge = {"hedge": US_SMALLCAP_HEDGE_ID, "hedge_ratio": 1.0}
+    common = dict(universe="us_small_pit", direction="long_short", cost_profile="retail_smallcap",
+                  data_requirements=["bars_daily", "sharadar_sf1"], holding_period=63)
+
+    def pio(f):
+        return {"conditions": [["bm_rank_small", ">", 0.8], ["piotroski", ">", f]], "rebalance_every": 63, **hedge}
+
+    acc = {"feature": "accruals", "side": "bottom", "rebalance_every": 63, **hedge}
+    return [
+        HypothesisSpec(
+            name="value_small_piotroski_fscore_63d",
+            question="Among the cheapest small caps, do the financially strongest (Piotroski F-score 8-9) beat the "
+                     "small-cap market?",
+            statement="An equal-weighted portfolio of us_small_pit members in the cheapest fifth by book-to-market "
+                      "(among stocks ranked 1,001-3,000 by market cap) with a Piotroski F-score of 8 or 9, "
+                      "rebalanced every 63 sessions at the next open and short IWM equal to the long notional, earns "
+                      "a positive mean net return per holding (name minus IWM, after costs and borrow) that beats "
+                      "equally hedged random holdings of us_small_pit members.",
+            mechanism=Mechanism.BEHAVIORAL,
+            rationale="Piotroski (2000): within high book-to-market stocks, nine accounting signals separate "
+                      "improving firms from value traps, and the effect is concentrated in small, thinly traded, "
+                      "little-followed firms where information is slower to be priced. Paper's cut-off (8-9) and "
+                      "cheapest-fifth screen. Thin: median ~10 names, at times 1-2.",
+            family="value", strategy="threshold_portfolio", params=pio(7.5),
+            param_neighbors=[pio(6.5), pio(8.5)],
+            generated_by="value_track:pre2013_literature:informed_by=H-000040", **common),
+        HypothesisSpec(
+            name="acct_small_low_accruals_63d",
+            question="Do small caps whose earnings are backed by cash (low accruals) beat the small-cap market?",
+            statement="An equal-weighted portfolio of the bottom 20% of us_small_pit members by accruals ((net income "
+                      "- operating cash flow) / average assets, latest filing known), rebalanced every 63 sessions at "
+                      "the next open and short IWM equal to the long notional, earns a positive mean net return per "
+                      "holding (name minus IWM, after costs and borrow) that beats equally hedged random holdings of "
+                      "us_small_pit members.",
+            mechanism=Mechanism.BEHAVIORAL,
+            rationale="Accrual earnings are less persistent than cash earnings and investors fail to tell them "
+                      "apart (Sloan 1996; Hribar & Collins 2002); the effect is larger among small firms with less "
+                      "analyst and institutional attention (Fama & French 2008).",
+            family="accounting", strategy="quantile_portfolio", params={**acc, "quantile": 0.2},
+            param_neighbors=[{**acc, "quantile": x} for x in (0.1, 0.3)],
+            generated_by="value_track:pre2013_literature:informed_by=H-000043", **common),
+    ]
+
+
 # ---------------------------------------------------------------------------------------------
 # House of Representatives purchase disclosures (owner proposal, 2026-12; data: DATA_GAPS.md G9).
 # Disclosures start in 2014, after the project's train_end, so these hypotheses carry their own split
@@ -505,4 +555,5 @@ def program_congress_v1() -> list[HypothesisSpec]:
 
 PROGRAMS = {"v1": program_v1, "exploration_v1": program_exploration_v1, "congress_v1": program_congress_v1,
             "exploration_v2": program_exploration_v2, "sharadar_fundamentals_v1": program_sharadar_fundamentals_v1,
-            "value_accounting_v1": program_value_accounting_v1}
+            "value_accounting_v1": program_value_accounting_v1,
+            "smallcap_accounting_v1": program_smallcap_accounting_v1}

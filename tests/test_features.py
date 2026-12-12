@@ -39,7 +39,7 @@ def test_every_feature_passes_truncation_test(family, small_panel):
         ev = (np.random.default_rng(2).random((len(idx), len(cols))) < 0.05).astype(float)
         panel = {**small_panel, **{f"insider_buyers_{n}": pd.DataFrame(ev, index=idx, columns=cols)
                                    for n in (21, 42, 63, 126)}}
-    if family in ("gross_prof", "earn_yield", "quality_value", "book_to_market", "bm_rank_large", "issuance",
+    if family in ("gross_prof", "earn_yield", "quality_value", "book_to_market", "bm_rank_large", "bm_rank_small", "issuance",
                   "piotroski", "value_momentum", "value_spread_high", "asset_growth", "accruals"):
         import numpy as np
         import pandas as pd
@@ -115,3 +115,20 @@ def test_forward_return_alignment(small_panel):
     fc = forward_return(small_panel, 1, "next_close")["SYN000"]
     c = small_panel["close"]["SYN000"]
     assert np.isclose(fc.iloc[10], c.iloc[12] / c.iloc[11] - 1)
+
+
+def test_size_band_and_bm_rank_small():
+    import numpy as np
+    import pandas as pd
+    from quantlab.features.library import _size_band
+    n = 3005
+    idx = pd.bdate_range("2010-01-04", periods=3)
+    cols = [f"S{i}" for i in range(n)]
+    mcap = pd.DataFrame(np.tile(np.arange(n, 0, -1, dtype=float), (3, 1)), index=idx, columns=cols)  # S0 largest
+    p = {"close": mcap * 0 + 10.0, "market_cap": mcap,
+         "f_equity": pd.DataFrame(np.tile(np.arange(1, n + 1, dtype=float), (3, 1)), index=idx, columns=cols)}
+    band = _size_band(p, 1001, 3000)
+    assert band.iloc[0].sum() == 2000 and not band.iloc[0, 999] and band.iloc[0, 1000] and not band.iloc[0, 3000]
+    r = get_feature("bm_rank_small").compute(p)
+    assert r.iloc[0, :1000].isna().all() and r.iloc[0, 3000:].isna().all()
+    assert r.iloc[0, 2999] == 1.0  # smallest in band has the highest book-to-market
