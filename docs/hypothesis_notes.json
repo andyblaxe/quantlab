@@ -42,6 +42,18 @@
    "ids": "H-000044..H-000045",
    "data": "Sharadar SF1 filings and market caps; small caps (ranks 1,001-3,000), IWM-hedged, small-cap costs",
    "summary": "The two large-cap accounting signals that came closest, re-tested on small caps where the original papers found them strongest, with the papers' settings. Result: both rejected. Piotroski passed the first check strongly (+3.0% a quarter, p 0.003 in 2002-2012) and then lost money in 2013-2018; accruals showed nothing in either period."
+  },
+  {
+   "name": "Program 8: Buffett-style composite",
+   "ids": "H-000046",
+   "data": "Sharadar SF1 (gross profit, assets, book equity), market caps and daily returns; large caps, 0.7x SPY hedge",
+   "summary": "One test of the traits that research says explain Buffett's record: low risk, high quality, cheap, held a year at a time, market-neutral. Rejected at the first check: it made money, but random large caps with the same hedge made as much."
+  },
+  {
+   "name": "Program 9: intraday momentum (minute bars)",
+   "ids": "H-000047",
+   "data": "Tiingo IEX minute bars for SPY, QQQ, IWM (free plan, cached), 2017-2018 only; 2019+ sealed",
+   "summary": "The first test on minute data: does the first half hour predict the last half hour? Own split (train 2017, validation 2018), stated in advance to be underpowered and costly. Rejected: no edge even before costs in either year."
   }
  ],
  "notes": {
@@ -140,6 +152,12 @@
   },
   "H-000045": {
    "why": "No effect on small caps either. Low-accrual small caps matched the small-cap index almost exactly in 2002-2012 (+0.08% a quarter, p 0.62) and in 2013-2018 (+0.33%). The large-cap version looked better early (+1.08%), which suggests that was partly luck."
+  },
+  "H-000046": {
+   "why": "It looked good on its own: +5.6% a year after costs in 2002-2012 with low volatility (Sharpe 0.98, p 0.003 against zero). But random large caps, held the same way with the same 0.7x SPY hedge, earned +6.1%, so picking safe, profitable, cheap stocks added nothing over picking at random (p 0.55). The profit came from owning equal-weighted large caps, which beat the giant-heavy S&P 500 in those years, as in earlier tests. In 2013-2018 it earned +0.3% a year, slightly better than random (-0.2%) but not reliably (p 0.17). Buffett's own edge also relied on cheap leverage, private deals and control of companies, none of which a stock screen can copy."
+  },
+  "H-000047": {
+   "why": "No edge even before costs. Trading the last half hour in the direction of the first half hour made -0.006% a trade before costs in 2017 and +0.002% in 2018, a coin flip (about 50% winners). Each daily round trip costs about 0.06%, so after costs it lost steadily, about 13% over 2018. The published effect (1993-2013) was strongest on volatile days, and 2017 was one of the calmest years on record; with only two development years there is no way to tell whether the effect faded or was just absent in these years."
   }
  },
  "lineage": [
@@ -220,6 +238,35 @@
     "The other three program 6 ideas were not re-tested on small caps: they were not close, and trying everything on a second universe would be a search."
    ],
    "outcome": "Both rejected. Piotroski looked like the best idea yet in 2002-2012 and then lost money in 2013-2018; accruals showed nothing in either period."
+  },
+  {
+   "from": "H-000036..H-000040",
+   "to": "H-000046",
+   "from_label": "value and quality: failed separately",
+   "to_label": "Buffett-style composite",
+   "from_state": "rejected",
+   "title": "Why a Buffett-style test",
+   "why": [
+    "You asked about Buffett's way of investing.",
+    "Research on his record (Frazzini, Kabiller & Pedersen, data to 2011) found it is explained by cheap, high-quality, low-risk stocks, levered about 1.6x through insurance float.",
+    "Cheap and quality had each failed here; low risk had never been tested. One combined test, equal weights on the three traits, held a year at a time like Buffett.",
+    "Leverage was left out: a retail investor cannot borrow at his cost. The SPY hedge is 0.7x because the selected stocks move about 0.7x the market (counted before any returns)."
+   ],
+   "outcome": "Rejected at the first check. Profitable, but no better than random large caps held the same way."
+  },
+  {
+   "from": "intraday minute data",
+   "to": "H-000047",
+   "from_label": "free minute bars, 2017 on",
+   "to_label": "intraday momentum",
+   "from_state": "downloaded (SPY, QQQ, IWM complete)",
+   "title": "Why intraday momentum first",
+   "why": [
+    "Minute bars let us test ideas daily bars cannot see.",
+    "Gao, Han, Li & Zhou (2018; data 1993-2013) found that SPY's first half hour predicts its last half hour, linked to end-of-day rebalancing by option hedgers and leveraged ETFs. Its authors never saw 2017-2018.",
+    "Only 2017-2018 can be studied (2019+ stays sealed), so the test was stated in advance to be weak: one train year, and daily costs larger than the paper's average gain. You chose to run it anyway."
+   ],
+   "outcome": "Rejected. No edge before costs in 2017 or 2018; costs made it a steady loser."
   }
  ]
 }

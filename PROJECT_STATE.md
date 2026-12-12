@@ -152,6 +152,21 @@ H-000040/H-000043 (`docs/VALUE_PROTOCOL.md`). New feature `bm_rank_small` (B/M r
 Reading: Piotroski repeats the value pattern (strong to 2012, gone after) on a thin book; accruals has
 no effect in small caps, so the large-cap near miss was likely partly luck.
 
+**Program 8 (2026-12-12, owner request): Buffett-style composite, H-000046, REJECTED at screening.**
+Top 20% of large caps by equal-weighted rank of low 252-day beta, gross profitability and B/M
+(`buffett_rank`), annual rebalance, 0.7x SPY hedge (book beta 0.68 in a counts-only check). Train net
++5.6%/holding-year, Sharpe 0.98, HAC p 0.003, but hedged random large caps +6.1% (random p 0.55);
+validation +0.27% vs random −0.21% (p 0.17). Selection added nothing beyond equal-weighting.
+
+**Program 9 (2026-12-12, owner request): intraday momentum, H-000047, REJECTED at screening.** First
+minute-bar hypothesis. New: `research/intraday.py` (cache-only reader of Tiingo IEX minute bars,
+window prices with 5-minute guards and early closes, dividend-neutral previous close, template
+`intraday_window`), loader `intraday_etfs` (SPY/QQQ/IWM; development loads bars through 2018 only;
+the untouched loader reads past 2018). Own split `INTRADAY_SPLIT` (train 2017, validation 2018),
+retail_etf costs. Trade 15:30→close in the sign of previous close→10:00 (Gao, Han, Li & Zhou 2018).
+Train gross −0.006%/trade, net −0.066% (752 trades, HAC p 1.0); validation gross +0.002%, net −0.058%
+(689 trades). No gross edge in either year; costs ~6 bps a day dominate. Underpowered by design.
+
 **Status page:** `quantlab status-page --serve` → http://127.0.0.1:8766 (also `/status` in the main
 dashboard). Shows running work with progress (activity log `data/status/activity.json`, written by
 `quantlab activity …` and by `research evaluate`), the intraday backfill, the research funnel, and
