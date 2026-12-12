@@ -54,3 +54,20 @@ quarterly, and SPY-hedged: low net share issuance (buybacks; Daniel & Titman 200
 Woodgate 2008), low asset growth (Cooper, Gulen & Schill 2008) and low accruals (Sloan 1996).
 Published anomalies lose about a third of their returns after publication (McLean & Pontiff 2016),
 so expectations should be modest.
+
+## Program 7: small-cap versions (H-000044..45, registered 2026-12-12)
+
+The two large-cap signals that came closest (Piotroski, p 0.06; accruals, p 0.052) were re-registered
+on small caps (`us_small_pit`, market-cap ranks 1,001-3,000), where the original research found both
+effects strongest: Piotroski (2000) in small, thinly traded, little-followed firms; accruals across
+sizes but larger among small firms (Fama & French 2008). Same rules as above: the papers' parameters
+(cheapest fifth by book-to-market within the small-cap band, F-score 8-9; bottom fifth by accruals),
+quarterly rebalancing, short IWM against the long book, small-cap costs (about 5x the large-cap
+spread and slippage per trade). Flagged as informed by H-000040 and H-000043.
+
+Not re-registered on small caps: value + momentum, buybacks and asset growth. They were not close on
+large caps, and re-testing everything on a second universe would be a search across universes.
+
+Coverage check before registering (counts only, 2002-2018): ~1,500 small-cap members, ~95% with an
+accruals value. Cheap small caps with F-score 8-9: median ~10 names, at times only 1-2. Thin, as on
+large caps; the neighbours (F >= 7: ~40 names; F = 9: ~2) show the sensitivity.

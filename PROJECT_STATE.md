@@ -138,6 +138,20 @@ Reading: neither value fix worked in large caps; every accounting signal's exces
 2002–12 was mostly the equal-weight effect (no better than random large caps), and all but buybacks
 lost in 2013–18. Published large-cap anomalies have not survived here.
 
+**Program 7 (2026-12-12, owner request): small-cap Piotroski and accruals, H-000044…45, both
+REJECTED; untouched test not opened.** The two near misses of program 6 on `us_small_pit`, where the
+papers found them strongest; same parameters, IWM hedge, `retail_smallcap` costs, flagged informed by
+H-000040/H-000043 (`docs/VALUE_PROTOCOL.md`). New feature `bm_rank_small` (B/M rank within cap ranks
+1,001–3,000). Coverage (counts only): F ≥ 8 cheap small caps median ~10 names, at times 1–2.
+
+| ID | Hypothesis | Train (net/holding, Sharpe, p) | Validation 2013–18 | Result |
+|---|---|---|---|---|
+| H-000044 | cheapest fifth B/M (small) with F ≥ 8, quarterly | +3.02%, 0.77, 0.003 | −0.30%, −0.16, 0.67 (mdd −37%) | REJECTED (validation: net, Sharpe, walk-forward, DSR 0.60, outliers) |
+| H-000045 | bottom 20% accruals (small) | +0.08%, 0.10, 0.62 | +0.33%, 0.14, 0.37 | REJECTED (screen: p) |
+
+Reading: Piotroski repeats the value pattern (strong to 2012, gone after) on a thin book; accruals has
+no effect in small caps, so the large-cap near miss was likely partly luck.
+
 **Status page:** `quantlab status-page --serve` → http://127.0.0.1:8766 (also `/status` in the main
 dashboard). Shows running work with progress (activity log `data/status/activity.json`, written by
 `quantlab activity …` and by `research evaluate`), the intraday backfill, the research funnel, and
