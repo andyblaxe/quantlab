@@ -283,7 +283,12 @@ def add_sharadar_fundamental_panels(data: ResearchData, s: Settings, ticker_to_i
 # development evaluations load the US universe only through the end of validation (2018), so the
 # untouched test years are physically absent; the test stage must call us_pit_data(end=None)
 DEV_END_US = "2018-12-31"
-DATA_LOADERS = {SP500_PIT: sp500_pit_data,
+def _intraday_loader():
+    from quantlab.research.intraday import intraday_etf_data
+    return intraday_etf_data(end=DEV_END_US)
+
+
+DATA_LOADERS = {SP500_PIT: sp500_pit_data, "intraday_etfs": _intraday_loader,
                 **dict.fromkeys(US_UNIVERSES, lambda: us_pit_data(end=DEV_END_US))}  # universe name -> loader; anything else: real_data()
 
 

@@ -121,7 +121,7 @@ POSITION_TEMPLATES = {"state_position": state_weights, "buy_and_hold": constant_
                       "threshold_portfolio": threshold_portfolio}
 # position templates that set weights on rebalance rows only (NaN rows = hold, no daily re-trading)
 HOLD_TEMPLATES = {"quantile_portfolio", "model_portfolio", "threshold_portfolio"}
-SEGMENT_TEMPLATES = {"segment_hold"}
+SEGMENT_TEMPLATES = {"segment_hold", "intraday_window"}
 
 
 def template_kind(name: str) -> str:
@@ -239,6 +239,9 @@ def run_strategy(panel: dict[str, pd.DataFrame], name: str, params: dict[str, An
     elig = _eligibility(eligible, panel["close"].index, symbols)
     kind = template_kind(name)
     if kind == "segment":
+        if name == "intraday_window":
+            from quantlab.research.intraday import intraday_window_run
+            return intraday_window_run(panel, params, symbols, cost, capital, max_concurrent)
         return segment_run(panel, params, symbols, cost, capital, max_concurrent)
     if kind == "measurement":
         raise ValueError("measurement hypotheses are evaluated by quantlab.research.measurements, not run_strategy")

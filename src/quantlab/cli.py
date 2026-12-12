@@ -348,6 +348,9 @@ def _pipeline(demo: bool, universe: str | None = None, untouched: bool = False):
     plan = ensure_split_plan(ws, load_split_plan(), "initial project split plan")
     loader = (lambda: us_pit_data(end=None)) if untouched and universe in US_UNIVERSES else \
         DATA_LOADERS.get(universe, lambda: real_data())
+    if untouched and universe == "intraday_etfs":  # the one-time test reads minute bars past 2018
+        from quantlab.research.intraday import intraday_etf_data
+        loader = lambda: intraday_etf_data(end="2100-01-01")  # noqa: E731
     return ws, make_pipeline(ws, loader(), plan)
 
 

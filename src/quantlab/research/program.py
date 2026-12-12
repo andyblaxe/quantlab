@@ -534,6 +534,39 @@ def program_buffett_v1() -> list[HypothesisSpec]:
         generated_by="value_track:pre2013_literature:informed_by=H-000038")]
 
 
+# Program 9 (2026-12-12, owner request): intraday momentum on minute bars (Tiingo IEX, 2017 onwards).
+# Only 2017-2018 is development data (2019+ is the project's untouched partition), so this hypothesis carries
+# its own split: train 2017, validation 2018. Low power is stated in advance: if the published effect
+# (Sharpe ~1 a year, gross) were real here, a one-year train would reach p < 0.05 only about a quarter of
+# the time, and costs (retail_etf, ~6 bps a round trip, every day) exceed the paper's gross daily edge.
+INTRADAY_SPLIT = {"data_start": "2017-01-03", "train_end": "2017-12-29"}
+
+
+def program_intraday_v1() -> list[HypothesisSpec]:
+    def iw(w):
+        return {"signal_minutes": w, "trade_minutes": 30}
+
+    return [HypothesisSpec(
+        name="intraday_momentum_etfs_last30",
+        question="Does the first half hour of the day (including the overnight move) predict the last half hour "
+                 "in SPY, QQQ and IWM, enough to trade after costs?",
+        statement="Trading SPY, QQQ and IWM each session from 30 minutes before the close to the close, long when "
+                  "the return from the previous close to 30 minutes after the open is positive and short when it "
+                  "is negative (equal slots, retail_etf costs per round trip), earns a positive mean daily net "
+                  "return.",
+        mechanism=Mechanism.STRUCTURAL,
+        rationale="Gao, Han, Li & Zhou (2018, JFE; sample 1993-2013): the first half-hour return of SPY predicts "
+                  "its last half-hour return, out of sample, stronger on volatile days; also in other index ETFs. "
+                  "Explained by late-informed traders and by end-of-day rebalancing (option hedgers, leveraged "
+                  "ETFs) that moves with the day's direction. Paper's windows; neighbours change the signal "
+                  "window to 15 and 60 minutes. Expected: underpowered on one train year; costs likely exceed "
+                  "the gross edge.",
+        family="intraday", universe="intraday_etfs", strategy="intraday_window", params=iw(30),
+        param_neighbors=[iw(15), iw(60)], direction="long_short", holding_period=1, execution="next_close",
+        cost_profile="retail_etf", instrument_type="etf", split_override=INTRADAY_SPLIT,
+        data_requirements=["bars_daily", "bars_intraday"])]
+
+
 # ---------------------------------------------------------------------------------------------
 # House of Representatives purchase disclosures (owner proposal, 2026-12; data: DATA_GAPS.md G9).
 # Disclosures start in 2014, after the project's train_end, so these hypotheses carry their own split
@@ -587,4 +620,4 @@ PROGRAMS = {"v1": program_v1, "exploration_v1": program_exploration_v1, "congres
             "exploration_v2": program_exploration_v2, "sharadar_fundamentals_v1": program_sharadar_fundamentals_v1,
             "value_accounting_v1": program_value_accounting_v1,
             "smallcap_accounting_v1": program_smallcap_accounting_v1,
-            "buffett_v1": program_buffett_v1}
+            "buffett_v1": program_buffett_v1, "intraday_v1": program_intraday_v1}
