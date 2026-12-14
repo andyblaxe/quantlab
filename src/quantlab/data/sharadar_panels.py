@@ -170,3 +170,27 @@ def fundamental_panels(sf1: pd.DataFrame, ticker_to_id: dict[str, str], index: p
         arr[last["pos"].to_numpy(), columns.get_indexer(last["symbol"])] = last[src].to_numpy(dtype="float32")
         out[key] = pd.DataFrame(arr, index=index, columns=columns).ffill(limit=max_age)
     return out
+
+
+# ------------------------------------------------------------------------------------------------
+# SF3A: institutional holders (13F), quarterly, from 2013-06-30
+INST_FILING_LAG_DAYS = 45   # 13F reports are due 45 days after the quarter end
+MAX_INST_AGE = 130          # sessions a quarter's count stays current (two quarters)
+
+
+def institutional_holders_panel(sf3a: pd.DataFrame, ticker_to_id: dict[str, str], index: pd.DatetimeIndex,
+                                columns: pd.Index) -> pd.DataFrame:
+    """Number of 13F institutions holding each stock's shares (``shrholders``), counted from the first
+    session after quarter end + 45 days (the filing deadline), carried for at most MAX_INST_AGE sessions.
+    Late filings and amendments in the vendor's aggregate may still add a little hindsight."""
+    df = sf3a[["ticker", "date", "shrholders"]].dropna()
+    df = df.assign(security=df["ticker"].map(ticker_to_id)).dropna(subset=["security"])
+    df = df[df["security"].isin(columns)]
+    known = pd.to_datetime(df["date"]) + pd.Timedelta(days=INST_FILING_LAG_DAYS)
+    pos = first_session_after(known, index)
+    df = df.assign(pos=pos)[pos < len(index)]
+    df = df.sort_values(["security", "pos", "date"]).drop_duplicates(["security", "pos"], keep="last")
+    out = pd.DataFrame(np.nan, index=index, columns=columns, dtype="float32")
+    piv = df.pivot_table(index="pos", columns="security", values="shrholders", aggfunc="last")
+    out.loc[index[piv.index], piv.columns] = piv.to_numpy(dtype="float32")
+    return out.ffill(limit=MAX_INST_AGE)

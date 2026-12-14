@@ -189,8 +189,18 @@ US_UNIVERSES = {"us_large_pit": ("US_LARGE_PIT",), "us_small_pit": ("US_SMALL_PI
                 "us_all_pit": ("US_LARGE_PIT", "US_SMALL_PIT")}
 
 
+US_MICRO = "us_micro_pit"  # dataset and universe name (US_MICRO_PIT membership)
+US_MICRO_UNIVERSES = {"us_micro_pit": ("US_MICRO_PIT",)}
+
+
+def us_micro_data(settings: Settings | None = None, start: str | None = None, end: str | None = None,
+                  float32: bool = True) -> ResearchData:
+    """Microcaps below the us_pit universes (see ``data fetch-us-micro``); same assembly as us_pit_data."""
+    return us_pit_data(settings, start, end, float32, dataset=US_MICRO, universes=US_MICRO_UNIVERSES)
+
+
 def us_pit_data(settings: Settings | None = None, start: str | None = None, end: str | None = None,
-                float32: bool = True) -> ResearchData:
+                float32: bool = True, dataset: str = US_PIT, universes: dict | None = None) -> ResearchData:
     """All-US point-in-time stock universes by size (Sharadar; monthly market-cap ranks, delisted
     securities included). Universes: ``us_large_pit`` (ranks 1-1000), ``us_small_pit`` (1001-3000),
     ``us_all_pit`` (both). Market proxy SPY; IWM is loaded as a small-cap benchmark.
@@ -203,11 +213,11 @@ def us_pit_data(settings: Settings | None = None, start: str | None = None, end:
 
     s = settings or get_settings()
     st = DataStore(s.store_dir)
-    bars = st.load("bars_daily", name=US_PIT)
-    actions = st.load("corporate_actions", name=US_PIT)
-    membership = st.load("index_membership", name=US_PIT)
-    caps = st.load("market_caps", name=US_PIT)
-    ids = st.load("security_identifiers", name=US_PIT).frame
+    bars = st.load("bars_daily", name=dataset)
+    actions = st.load("corporate_actions", name=dataset)
+    membership = st.load("index_membership", name=dataset)
+    caps = st.load("market_caps", name=dataset)
+    ids = st.load("security_identifiers", name=dataset).frame
     stored = {"bars_daily": bars.content_hash, "corporate_actions": actions.content_hash,
               "index_membership": membership.content_hash, "market_caps": caps.content_hash}
     b = bars.frame
@@ -220,7 +230,7 @@ def us_pit_data(settings: Settings | None = None, start: str | None = None, end:
     market = vid.loc[vid["value"] == "SPY", "security_id"].iloc[0]
     m = membership.frame
     members = {u: sorted(set(m.loc[m["index_id"].isin(k), "symbol"]) & set(b["symbol"]))
-               for u, k in US_UNIVERSES.items()}
+               for u, k in (universes or US_UNIVERSES).items()}
     data = ResearchData.from_datasets(bars_w, actions, members, market,
                                       universe_flags=universe_flags_from_kinds(members, dict.fromkeys(members, "stock_pit")))
     if float32:
@@ -228,7 +238,7 @@ def us_pit_data(settings: Settings | None = None, start: str | None = None, end:
             if k != "available_at" and v.dtypes.iloc[0] == "float64":
                 data.panel[k] = v.astype("float32")
     idx, cols = data.panel["close"].index, data.panel["close"].columns
-    for u, k in US_UNIVERSES.items():
+    for u, k in (universes or US_UNIVERSES).items():
         data.universe_masks[u] = MembershipUniverse(u, m[m["index_id"].isin(k)]).mask(idx, cols)
     c = caps.frame
     known = c["available_at"].dt.tz_convert("America/New_York").dt.tz_localize(None).dt.normalize()
@@ -247,6 +257,13 @@ def us_pit_data(settings: Settings | None = None, start: str | None = None, end:
         data.panel["congress_buy"] = congress_purchase_panel(congress.frame, idx, cols)
         data.panel["congress_buy_large"] = congress_purchase_panel(congress.frame, idx, cols, min_amount=15_001.0)
         data.dataset_hashes["congress_trades"] = congress.content_hash
+    try:
+        events = st.load("earnings_events", name=dataset)
+    except KeyError:
+        events = None
+    if events is not None:  # EDGAR 8-K Item 2.02 release times (all US stocks)
+        data.panel["earnings_reaction"] = earnings_reaction_panel(events.frame, idx, cols)
+        data.dataset_hashes["earnings_events"] = events.content_hash
     add_sharadar_fundamental_panels(data, s, dict(zip(vid["value"], vid["security_id"])))
     data.quality_issues = forced_validation_errors(st, [("bars_daily", bars), ("corporate_actions", actions)])
     return data
@@ -278,6 +295,11 @@ def add_sharadar_fundamental_panels(data: ResearchData, s: Settings, ticker_to_i
         data.panel.update(sp.fundamental_panels(acc.assign(dimension="ART"), ticker_to_id, idx, cols,
                                                 fields=sp.ACCOUNTING_FIELDS))
         data.dataset_hashes["sharadar_sf1"] = sp.file_tag(sf1)
+    sf3a = sp.latest_bulk(cache, "SF3A")
+    if sf3a is not None:  # 13F institutional holders, 2013-06-30 onwards
+        raw = sp.read_bulk_columns(sf3a, ["ticker", "date", "shrholders"])
+        data.panel["f_inst_holders"] = sp.institutional_holders_panel(raw, ticker_to_id, idx, cols)
+        data.dataset_hashes["sharadar_sf3a"] = sp.file_tag(sf3a)
 
 
 # development evaluations load the US universe only through the end of validation (2018), so the
@@ -289,7 +311,8 @@ def _intraday_loader():
 
 
 DATA_LOADERS = {SP500_PIT: sp500_pit_data, "intraday_etfs": _intraday_loader,
-                **dict.fromkeys(US_UNIVERSES, lambda: us_pit_data(end=DEV_END_US))}  # universe name -> loader; anything else: real_data()
+                **dict.fromkeys(US_UNIVERSES, lambda: us_pit_data(end=DEV_END_US)),
+                US_MICRO: lambda: us_micro_data(end=DEV_END_US)}  # universe name -> loader; anything else: real_data()
 
 
 def forced_validation_errors(st: DataStore, datasets: list) -> list[dict]:

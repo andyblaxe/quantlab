@@ -543,7 +543,9 @@ class SharadarProvider(DataProvider):
         if f"bulk:{table}" in self._frames and not refresh:
             return self._frames[f"bulk:{table}"]
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        path = self.cache_dir / f"{table}_{years}_{pd.Timestamp.now(tz=NY):%Y%m%d}.zip"
+        cached = sorted(self.cache_dir.glob(f"{table}_{years}_*.zip"))
+        path = cached[-1] if cached and not refresh else \
+            self.cache_dir / f"{table}_{years}_{pd.Timestamp.now(tz=NY):%Y%m%d}.zip"
         if refresh or not path.exists():
             r = self._request(table, {"years": years})
             path.write_bytes(r.content)
@@ -554,9 +556,13 @@ class SharadarProvider(DataProvider):
         self._frames[f"bulk:{table}"] = df
         return df
 
-    def bulk_path(self, table: str, years: str = "full") -> Path:
-        """Today's bulk zip for ``table`` (downloaded once per day into the git-ignored cache)."""
+    def bulk_path(self, table: str, years: str = "full", refresh: bool = False) -> Path:
+        """The newest cached bulk zip for ``table`` (git-ignored cache); downloads today's copy only if
+        none is cached or ``refresh``, so derived datasets built on different days share one vintage."""
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        cached = sorted(self.cache_dir.glob(f"{table}_{years}_*.zip"))
+        if cached and not refresh:
+            return cached[-1]
         path = self.cache_dir / f"{table}_{years}_{pd.Timestamp.now(tz=NY):%Y%m%d}.zip"
         if not path.exists():
             tmp = path.with_suffix(".part")
@@ -599,6 +605,31 @@ class SharadarProvider(DataProvider):
         dv, cap = dv.reindex_like(px).astype("float32"), cap.reindex_like(px).astype("float32")
         member, snap = monthly_size_membership(px, dv, cap, source=SOURCE,
                                                delay_minutes=get_settings().bar_publication_delay_min, **kw)
+        member["symbol"] = member["symbol"].map(ids)
+        snap["symbol"] = snap["symbol"].map(ids)
+        prov = Provenance(DataLabel.REAL, SOURCE)
+        return Dataset("index_membership", member, prov), Dataset("market_caps", snap, prov)
+
+    def get_us_micro_universe(self, since: str = "2001-09-01", **kw) -> tuple[Dataset, Dataset]:
+        """Microcaps below the large/small universe (``us_universe.monthly_micro_membership``): same
+        stock list and inputs as :meth:`get_us_size_universe`. Returns (US_MICRO_PIT membership, caps)."""
+        from quantlab.data.us_universe import monthly_micro_membership
+
+        tk = self.tickers()
+        common = tk[(tk["table"] == "stocks") & tk["category"].str.startswith("Domestic Common Stock", na=False)
+                    & (tk["exchange"] != "OTC")]
+        ids = self.ids()
+        keep = set(common["ticker"]) & set(ids)
+        sep = self.read_bulk("SEP", ["ticker", "date", "closeunadj", "volume"], keep, since)
+        day = self.read_bulk("DAILY", ["ticker", "date", "marketcap"], keep, since)
+        px = sep.pivot_table(index="date", columns="ticker", values="closeunadj").astype("float32")
+        dv = sep.assign(dv=sep["closeunadj"] * sep["volume"]).pivot_table(index="date", columns="ticker", values="dv")
+        cap = day.pivot_table(index="date", columns="ticker", values="marketcap") * 1e6
+        cal = get_calendar()
+        px = px[[cal.is_session(d) for d in px.index]]
+        dv, cap = dv.reindex_like(px).astype("float32"), cap.reindex_like(px).astype("float32")
+        member, snap = monthly_micro_membership(px, dv, cap, source=SOURCE,
+                                                delay_minutes=get_settings().bar_publication_delay_min, **kw)
         member["symbol"] = member["symbol"].map(ids)
         snap["symbol"] = snap["symbol"].map(ids)
         prov = Provenance(DataLabel.REAL, SOURCE)

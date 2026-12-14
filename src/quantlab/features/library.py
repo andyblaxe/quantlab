@@ -391,21 +391,46 @@ def _bm_rank_small():
     return f
 
 
-@feature_family("buffett_rank", defaults={"n": 252, "market": "SPY"}, lookback=lambda q: q["n"],
+@feature_family("buffett_rank", defaults={"n": 252, "market": "SPY", "lo": 1, "hi": 1000}, lookback=lambda q: q["n"],
                 category="fundamental", inputs=("f_gp", "f_assets", "f_equity", "market_cap"),
                 description="Buffett-style composite (Frazzini, Kabiller & Pedersen, 'Buffett's Alpha', data to "
-                            "2011): among the 1,000 largest stocks with all three values, the average percentile "
+                            "2011): among stocks ranked lo..hi by market cap (default the 1,000 largest) with "
+                            "all three values, the average percentile "
                             "rank of low beta (n-session daily beta to the market), quality (gross_prof) and "
                             "cheapness (book_to_market). Higher = safer, more profitable, cheaper.")
-def _buffett_rank(n, market):
+def _buffett_rank(n, market, lo, hi):
     def f(p):
-        big = _largest(p)
+        big = _size_band(p, int(lo), int(hi))
         b = _beta(n, market)(p).reindex_like(p["close"])
         q = _gross_prof()(p)
         v = _book_to_market()(p)
         ok = big & b.notna() & q.notna() & v.notna()
         return ((-b).where(ok).rank(axis=1, pct=True) + q.where(ok).rank(axis=1, pct=True)
                 + v.where(ok).rank(axis=1, pct=True)) / 3
+    return f
+
+
+@feature_family("inst_holders_rank", defaults={"lo": 1001, "hi": 3000}, lookback=lambda q: 0,
+                category="attention", inputs=("f_inst_holders", "market_cap"),
+                description="Percentile rank of the number of 13F institutions holding the stock (SF3A, known "
+                            "45 days after quarter end) among stocks ranked lo..hi by market cap. Low = neglected.")
+def _inst_holders_rank(lo, hi):
+    def f(p):
+        _need(p, "f_inst_holders")
+        h = p["f_inst_holders"].reindex_like(p["close"])
+        return h.where(_size_band(p, int(lo), int(hi))).rank(axis=1, pct=True)
+    return f
+
+
+@feature_family("mom_neglected", defaults={"lookback": 126, "skip": 21, "lo": 1001, "hi": 3000},
+                lookback=lambda q: q["lookback"], category="attention", inputs=("f_inst_holders", "market_cap"),
+                description="Momentum (return from t-lookback to t-skip) for stocks in the bottom third of "
+                            "inst_holders_rank within the lo..hi size band; NaN otherwise (Hong, Lim & Stein "
+                            "2000: momentum is strongest where few follow the stock).")
+def _mom_neglected(lookback, skip, lo, hi):
+    def f(p):
+        r = _inst_holders_rank(lo, hi)(p)
+        return _mom(lookback, skip)(p).where(r <= 1 / 3)
     return f
 
 

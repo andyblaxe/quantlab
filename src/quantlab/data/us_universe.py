@@ -24,6 +24,7 @@ from quantlab.calendar import get_calendar
 
 US_LARGE = "US_LARGE_PIT"
 US_SMALL = "US_SMALL_PIT"
+US_MICRO = "US_MICRO_PIT"
 
 
 def month_end_sessions(sessions: pd.DatetimeIndex) -> pd.DatetimeIndex:
@@ -90,3 +91,42 @@ def _collapse(raw: pd.DataFrame) -> pd.DataFrame:
                 cur = [idx, sym, r.start_date, r.end_date, r.month_end]
         out.append(tuple(cur))
     return pd.DataFrame(out, columns=raw.columns)
+
+
+def monthly_micro_membership(px: pd.DataFrame, dollar_volume: pd.DataFrame, market_cap: pd.DataFrame, *,
+                             micro_n: int = 3000, min_price: float = 3.0, min_adv: float = 2e5,
+                             min_mcap: float = 2e7, base_total_n: int = 3000, base_min_adv: float = 1e6,
+                             base_min_mcap: float = 5e7, adv_window: int = 63, min_history: int = 63,
+                             delay_minutes: int = 15, source: str = "derived") -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Microcaps (US_MICRO_PIT): each month end, stocks passing the looser liquidity filters (price >=
+    min_price, ADV >= min_adv, cap >= min_mcap) that are NOT in that month's large/small universe (the
+    ``monthly_size_membership`` top ``base_total_n`` under its own filters), the largest ``micro_n`` by
+    cap. Same timing as ``monthly_size_membership``."""
+    sessions = pd.DatetimeIndex(px.index)
+    adv = dollar_volume.rolling(adv_window, min_periods=int(adv_window * 0.65)).median()
+    history = px.notna().cumsum()
+    mcap = market_cap.ffill(limit=5)
+    ends = month_end_sessions(sessions)
+    pos = sessions.get_indexer(ends)
+    rows, snaps = [], []
+    for k, (m, i) in enumerate(zip(ends, pos)):
+        p, a, h, c = px.iloc[i], adv.iloc[i], history.iloc[i], mcap.iloc[i]
+        base_ok = (p >= min_price) & (a >= base_min_adv) & (h >= min_history) & c.notna() & (c >= base_min_mcap)
+        base = set(c[base_ok].sort_values(ascending=False, kind="mergesort").index[:base_total_n])
+        ok = (p >= min_price) & (a >= min_adv) & (h >= min_history) & c.notna() & (c >= min_mcap)
+        cap = c[ok & ~c.index.isin(base)].sort_values(ascending=False, kind="mergesort").iloc[:micro_n]
+        if not len(cap) or i + 1 >= len(sessions):
+            continue
+        start = sessions[i + 1]
+        end = sessions[pos[k + 1] + 1] if k + 1 < len(pos) and pos[k + 1] + 1 < len(sessions) else pd.NaT
+        rows += [(US_MICRO, sym, start, end, m) for sym in cap.index]
+        snaps.append(pd.DataFrame({"symbol": cap.index, "session": m, "market_cap": cap.to_numpy()}))
+    raw = pd.DataFrame(rows, columns=["index_id", "symbol", "start_date", "end_date", "month_end"])
+    cal = get_calendar()
+    member = _collapse(raw)
+    member["available_at"] = cal.daily_bar_available_at(pd.DatetimeIndex(member.pop("month_end")), delay_minutes)
+    member["source"] = source
+    snap = pd.concat(snaps, ignore_index=True) if snaps else pd.DataFrame(columns=["symbol", "session", "market_cap"])
+    snap["available_at"] = cal.daily_bar_available_at(pd.DatetimeIndex(snap["session"]), delay_minutes)
+    snap["source"] = source
+    return member.reset_index(drop=True), snap

@@ -167,6 +167,14 @@ retail_etf costs. Trade 15:30→close in the sign of previous close→10:00 (Gao
 Train gross −0.006%/trade, net −0.066% (752 trades, HAC p 1.0); validation gross +0.002%, net −0.058%
 (689 trades). No gross edge in either year; costs ~6 bps a day dominate. Underpowered by design.
 
+**Program 10 (2026-12-14, owner request): every stock hypothesis on small caps + new small-cap ideas,
+H-000048..076, PRE-REGISTERED.** 25 replications of large-cap/S&P 500 hypotheses on `us_small_pit`
+(IWM hedge, small-cap costs; tagged `small_cap_replication:of=…`) and 4 new ideas: 13F neglect and
+neglected-stock momentum (Sharadar SF3A, `ATTENTION_SPLIT`), microcap earnings drift and microcap insider
+buys (new `us_micro_pit` universe, `retail_microcap` costs ~1.5%/round trip). Details and counts-only
+checks in `docs/VALUE_PROTOCOL.md`. Dependencies pinned back to pandas 3.0.6 / scikit-learn 1.9.1 /
+numpy 2.5.3 after an accidental upgrade.
+
 **Status page:** `quantlab status-page --serve` → http://127.0.0.1:8766 (also `/status` in the main
 dashboard). Shows running work with progress (activity log `data/status/activity.json`, written by
 `quantlab activity …` and by `research evaluate`), the intraday backfill, the research funnel, and

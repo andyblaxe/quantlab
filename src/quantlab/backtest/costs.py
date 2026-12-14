@@ -89,6 +89,10 @@ COST_PROFILES: dict[str, CostModel] = {
     # Small caps: wide spreads, thin books.
     "retail_smallcap": CostModel("retail_smallcap", half_spread_bps=20.0, slippage_bps=10.0, impact_coef=0.2,
                                  max_participation=0.005),
+    # Microcaps below the top 3,000 (cap >= $20M, ADV >= $200k): wider spreads, thinner books. Set before
+    # any microcap result (program 10): ~1.5% round trip before impact.
+    "retail_microcap": CostModel("retail_microcap", half_spread_bps=50.0, slippage_bps=25.0, impact_coef=0.3,
+                                 max_participation=0.002),
     # Per-share commission broker (e.g. $0.005/share, $1 minimum) — punishing for tiny accounts.
     "per_share_broker": CostModel("per_share_broker", half_spread_bps=2.0, slippage_bps=2.0, impact_coef=0.1,
                                   commission_per_share=0.005, commission_min=1.0),

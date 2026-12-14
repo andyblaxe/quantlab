@@ -82,3 +82,39 @@ profitability and book-to-market, held a year at a time (Buffett holds for years
 was published before 2013. The SPY hedge is 0.7x the long book: the median beta of that book was
 0.68 in a counts-only check (all members: 1.0), so a 1:1 hedge would have been a bet against the
 market. Fixed before any return was computed. Flagged as informed by H-000036 and H-000038.
+
+## Program 10: every stock hypothesis on small caps, plus three small-cap ideas (H-000048..076, registered 2026-12-14)
+
+**Owner decision.** Program 7 deliberately ported only the two closest large-cap signals, because
+re-testing everything on a second universe is a search across universes. The owner asked for the full
+port anyway. That is a legitimate question (most anomalies are documented as strongest in small caps),
+but the cost is honesty about multiple testing: each port is tagged `small_cap_replication:of=<id>`,
+every one counts in the deflated-Sharpe trial count, and a lone pass among 29 is weak evidence.
+
+**10a, replications (25):** Kotegawa moving-average deviation (H-11..19 → H-48..56), earnings-reaction
+drift (H-20..25 → H-57..62), House trades (H-29..31 → H-63..65, `CONGRESS_SPLIT`), gross profitability,
+earnings yield and quality-value (H-36..38 → H-66..68), value + momentum, buybacks, asset growth
+(H-39, 41, 42 → H-69..71), Buffett composite (H-46 → H-72). Rules identical to the originals except:
+universe `us_small_pit`, `retail_smallcap` costs, IWM hedge instead of SPY, and bands restricted to
+market-cap ranks 1,001-3,000. The small Buffett hedge is 0.7x (median beta of the top-fifth book to IWM
+0.68 in a counts-only check), the same rule as large caps. Not ported: ETF/intraday hypotheses and
+those that already had small-cap twins (insider, Piotroski, accruals).
+
+**10b, new ideas (4), chosen before any small/micro result of these signals:**
+- *Neglect* (Arbel & Strebel 1983; Hong, Lim & Stein 2000): bottom fifth of small caps by number of 13F
+  holders (Sharadar SF3A), quarterly, IWM-hedged (H-073); and 126-day momentum restricted to the least-held
+  third (H-074). SF3A starts mid-2013, so both use `ATTENTION_SPLIT` (train 2013-08..2016, validation 2017-18).
+  Holder counts are used only from 45 days after quarter end (the 13F filing deadline).
+- *Microcaps* (`us_micro_pit`: the largest 3,000 stocks below the top 3,000 with price >= $3,
+  ADV >= $200k, cap >= $20M; ~430-790 members at a time): earnings-reaction drift, earn_z > 1.0 held 63
+  sessions, long only (H-075); insider buying, any open-market insider purchase in 63 sessions, monthly,
+  IWM-hedged (H-076, `INSIDER_SPLIT`). Costs `retail_microcap`, about 1.5% a round trip, fixed before
+  any microcap return.
+
+Counts-only checks before registering (no returns): small-cap earn_z > 1 events ~1,450-2,400 a year
+from 2005; microcap ~400-570 a year; microcaps with an insider buy ~100-145 at a time from 2008; small
+caps with a 13F holder rank ~1,600; small caps with House buys only 3-11 at a time (thin).
+
+**Environment note:** on 2026-12-14 an unpinned dependency resync moved pandas/scikit-learn/numpy to
+newer releases. They were pinned back (`pandas<3.1`, `scikit-learn<1.10`, `numpy<2.5.4`) to the versions
+programs 1-9 ran on before any program 10 evaluation.

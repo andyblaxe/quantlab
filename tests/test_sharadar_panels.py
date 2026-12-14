@@ -70,3 +70,18 @@ def test_accounting_signals_use_prior_year_filing_only():
     assert r["fscore8"] == 8  # all eight signals improve vs 2009-12-31
     assert np.isclose(r["asset_growth"], 0.2)
     assert np.isclose(r["accruals"], (9 - 12) / 110)
+
+
+def test_institutional_holders_known_45_days_after_quarter_end_and_go_stale():
+    from quantlab.calendar import get_calendar
+    from quantlab.data.sharadar_panels import MAX_INST_AGE, institutional_holders_panel
+    idx = get_calendar().sessions("2014-01-01", "2015-06-30")
+    cols = pd.Index(["S1", "S2"])
+    sf3a = pd.DataFrame({"ticker": ["A", "A", "B"], "date": ["2014-03-31", "2014-06-30", "2014-03-31"],
+                         "shrholders": [10, 12, 99]})
+    p = institutional_holders_panel(sf3a, {"A": "S1", "B": "S2", "C": "S3"}, idx, cols)
+    # 2014-03-31 + 45 days = 2014-05-15 (Thu): first counted on the next session, 2014-05-16
+    assert np.isnan(p.at[pd.Timestamp("2014-05-15"), "S1"]) and p.at[pd.Timestamp("2014-05-16"), "S1"] == 10
+    assert p.at[pd.Timestamp("2014-08-15"), "S1"] == 12  # 06-30 + 45 = 08-14
+    first = idx.get_loc(pd.Timestamp("2014-08-15"))
+    assert p["S1"].iloc[first + MAX_INST_AGE] == 12 and np.isnan(p["S1"].iloc[first + MAX_INST_AGE + 1])

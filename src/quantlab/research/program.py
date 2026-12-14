@@ -567,6 +567,144 @@ def program_intraday_v1() -> list[HypothesisSpec]:
         data_requirements=["bars_daily", "bars_intraday"])]
 
 
+# Program 10 (2026-12-14, owner decision): every stock-picking hypothesis first tested on large caps or
+# the S&P 500, re-run on small caps (us_small_pit, ranks 1,001-3,000) with the same rules, small-cap
+# costs and, where hedged, IWM instead of SPY. This is a replication across universes chosen after the
+# large-cap results were known: each is tagged ``small_cap_replication:of=<id>`` and counts as a trial
+# (the deflated-Sharpe test uses every registered hypothesis). Not ported: ETF and intraday hypotheses
+# (no stock universe), and those that already have small-cap twins (H-000033/35 insider, H-000040/44
+# Piotroski, H-000043/45 accruals).
+SMALL_BUFFETT_HEDGE = 0.7  # median 252-day beta to IWM of the small-cap top-fifth book: 0.68 (counts-only check)
+
+
+def _to_small(spec: HypothesisSpec, of: str) -> HypothesisSpec:
+    def swap(d):
+        d = dict(d)
+        if "hedge" in d:
+            d["hedge"] = US_SMALLCAP_HEDGE_ID
+        if str(d.get("feature", "")).startswith("buffett_rank"):
+            d["feature"] = f"buffett_rank(n=252,market={US_SMALLCAP_HEDGE_ID},lo=1001,hi=3000)"
+            d["hedge_ratio"] = SMALL_BUFFETT_HEDGE
+        return d
+
+    def text(t):
+        return (t.replace("us_large_pit", "us_small_pit").replace("sp500_pit", "us_small_pit")
+                .replace("large caps", "small caps").replace("Large caps", "Small caps")
+                .replace("short SPY", "short IWM").replace("minus SPY", "minus IWM")
+                .replace("0.7 x SPY", f"{SMALL_BUFFETT_HEDGE} x IWM").replace("SPY", "IWM"))
+
+    name = spec.name.replace("_large_", "_small_") if not spec.name.startswith("congress") else spec.name
+    if name == spec.name:
+        name = f"small_{spec.name}" if not spec.name.startswith("[gen:") else spec.name.replace("[gen:", "[small:gen:")
+    return spec.model_copy(update=dict(
+        name=name, question=text(spec.question), statement=text(spec.statement), universe="us_small_pit",
+        cost_profile="retail_smallcap", params=swap(spec.params),
+        param_neighbors=[swap(n) for n in spec.param_neighbors],
+        generated_by=f"small_cap_replication:of={of}"))
+
+
+def program_small_replication_v1() -> list[HypothesisSpec]:
+    from quantlab.research.generator import generate
+
+    out = []
+    for template, first in (("kotegawa_ma_deviation", 11), ("earnings_reaction_drift", 20)):
+        for k, sp in enumerate(generate(template, "sp500_pit")):
+            out.append(_to_small(sp, f"H-{first + k:06d}"))
+    for k, sp in enumerate(program_congress_v1()):
+        out.append(_to_small(sp, f"H-{29 + k:06d}"))
+    fund = {sp.name: sp for sp in program_sharadar_fundamentals_v1()}
+    for nm, of in (("fund_large_gross_profitability_q", 36), ("fund_large_earnings_yield_q", 37),
+                   ("fund_large_quality_value_q", 38)):
+        out.append(_to_small(fund[nm], f"H-{of:06d}"))
+    va = {sp.name: sp for sp in program_value_accounting_v1()}
+    for nm, of in (("value_large_value_momentum_21d", 39), ("acct_large_low_issuance_63d", 41),
+                   ("acct_large_low_asset_growth_63d", 42)):
+        out.append(_to_small(va[nm], f"H-{of:06d}"))
+    out.append(_to_small(program_buffett_v1()[0], "H-000046"))
+    return out
+
+
+# Program 10b (2026-12-14): ideas research places in small and tiny stocks, chosen before any small-cap
+# or microcap result of these signals. Attention (13F holders, SF3A) starts 2013-06-30, so those two carry
+# their own split inside the development window (train to 2016, validation 2017-18), like the House trades.
+# Microcaps (us_micro_pit: the 3,000 largest stocks below the top 3,000 with price >= $3, ADV >= $200k,
+# cap >= $20M) use retail_microcap costs (~1.5% a round trip), fixed before any microcap return.
+ATTENTION_SPLIT = {"data_start": "2013-08-15", "train_end": "2016-12-30"}
+
+
+def program_small_new_v1() -> list[HypothesisSpec]:
+    hedge = {"hedge": US_SMALLCAP_HEDGE_ID, "hedge_ratio": 1.0}
+    att = dict(universe="us_small_pit", direction="long_short", cost_profile="retail_smallcap",
+               family="attention", split_override=ATTENTION_SPLIT, mechanism=Mechanism.BEHAVIORAL,
+               data_requirements=["bars_daily", "sharadar_sf3a"])
+    neg = {"feature": "inst_holders_rank(lo=1001,hi=3000)", "side": "bottom", "rebalance_every": 63, **hedge}
+    hls = {"feature": "mom_neglected(lookback=126,skip=21,lo=1001,hi=3000)", "side": "top",
+           "rebalance_every": 126, **hedge}
+    micro = dict(universe="us_micro_pit", cost_profile="retail_microcap",
+                 generated_by="small_cap_program:microcap")
+
+    def ins(n):
+        return {"conditions": [[f"insider_buyers(n={n})", ">", 0.5]], "rebalance_every": 21, **hedge}
+
+    return [
+        HypothesisSpec(
+            name="attention_small_neglected_63d",
+            question="Do small caps held by the fewest institutions (neglected stocks) beat the small-cap market?",
+            statement="An equal-weighted portfolio of the bottom 20% of us_small_pit members by the number of 13F "
+                      "institutions holding them (known 45 days after quarter end), rebalanced every 63 sessions "
+                      "at the next open and short IWM equal to the long notional, earns a positive mean net return "
+                      "per holding that beats equally hedged random holdings of us_small_pit members.",
+            rationale="Neglected-firm effect (Arbel, Carvell & Strebel 1983; Arbel & Strebel 1982): stocks few "
+                      "institutions follow are priced with less information and earn a premium beyond size. "
+                      "13F data start in 2013, so train is 2013-2016 only. Holder counts are correlated with size "
+                      "even within small caps; a pass could be a size effect.",
+            strategy="quantile_portfolio", params={**neg, "quantile": 0.2},
+            param_neighbors=[{**neg, "quantile": x} for x in (0.1, 0.3)], holding_period=63,
+            generated_by="small_cap_program:attention", **att),
+        HypothesisSpec(
+            name="attention_small_momentum_neglected_126d",
+            question="Among neglected small caps, do recent winners keep winning?",
+            statement="An equal-weighted portfolio of the top 20% by 6-1 month momentum among us_small_pit members "
+                      "in the bottom third by 13F holder count, rebalanced every 126 sessions at the next open and "
+                      "short IWM equal to the long notional, earns a positive mean net return per holding that "
+                      "beats equally hedged random holdings of us_small_pit members.",
+            rationale="Hong, Lim & Stein (2000): news travels slowly where few follow a stock, so momentum is "
+                      "strongest among low-coverage firms; 6-month formation and holding as in the paper, skipping "
+                      "the latest month to avoid short-term reversal. Train is 2013-2016 only.",
+            strategy="quantile_portfolio", params={**hls, "quantile": 0.2},
+            param_neighbors=[{**hls, "quantile": x} for x in (0.1, 0.3)], holding_period=126,
+            generated_by="small_cap_program:attention", **att),
+        HypothesisSpec(
+            name="micro_earnings_reaction_drift_63d",
+            question="After a strongly positive earnings reaction, do microcaps keep drifting up for three months?",
+            statement="Entries in us_micro_pit members on the session after an earnings reaction with earn_z(vol_n="
+                      "63) > 1.0, held 63 sessions, earn positive net returns (retail_microcap costs) beating random "
+                      "entries in us_micro_pit members.",
+            mechanism=Mechanism.BEHAVIORAL,
+            rationale="Post-earnings-announcement drift is largest in the smallest, least-followed stocks (Bernard "
+                      "& Thomas 1989; Chordia et al. 2009 find it concentrated where trading costs are highest). The "
+                      "S&P 500 version's parameters; the question is whether it survives microcap costs.",
+            family="event_drift", strategy="threshold_event",
+            params={"conditions": [["earn_z(vol_n=63)", ">", 1.0]]},
+            param_neighbors=[{"conditions": [["earn_z(vol_n=63)", ">", 1.5]]}], direction="long", holding_period=63,
+            execution="next_open", data_requirements=["bars_daily", "earnings_events"], **micro),
+        HypothesisSpec(
+            name="micro_insider_buys_63d",
+            question="Do microcaps that officers or directors recently bought beat the small-cap market?",
+            statement="An equal-weighted portfolio of us_micro_pit members with at least one officer or director "
+                      "open-market purchase (Form 4, >= $10k) in the last 63 sessions, rebalanced every 21 sessions "
+                      "at the next open and short IWM equal to the long notional, earns a positive mean net return "
+                      "per holding (retail_microcap costs) that beats equally hedged random holdings of us_micro_pit "
+                      "members.",
+            mechanism=Mechanism.INSTITUTIONAL,
+            rationale="Insider purchases predict returns mostly in small firms (Lakonishok & Lee 2001; Jeng, "
+                      "Metrick & Zeckhauser 2003). Same rule as H-000033 (small caps), one size bucket down.",
+            family="insider", strategy="threshold_portfolio", params=ins(63),
+            param_neighbors=[ins(42), ins(126)], direction="long_short", holding_period=21,
+            split_override=INSIDER_SPLIT, data_requirements=["bars_daily", "sharadar_sf2"], **micro),
+    ]
+
+
 # ---------------------------------------------------------------------------------------------
 # House of Representatives purchase disclosures (owner proposal, 2026-12; data: DATA_GAPS.md G9).
 # Disclosures start in 2014, after the project's train_end, so these hypotheses carry their own split
@@ -620,4 +758,6 @@ PROGRAMS = {"v1": program_v1, "exploration_v1": program_exploration_v1, "congres
             "exploration_v2": program_exploration_v2, "sharadar_fundamentals_v1": program_sharadar_fundamentals_v1,
             "value_accounting_v1": program_value_accounting_v1,
             "smallcap_accounting_v1": program_smallcap_accounting_v1,
-            "buffett_v1": program_buffett_v1, "intraday_v1": program_intraday_v1}
+            "buffett_v1": program_buffett_v1, "intraday_v1": program_intraday_v1,
+            "small_replication_v1": program_small_replication_v1,
+            "small_new_v1": program_small_new_v1}

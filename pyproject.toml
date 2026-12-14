@@ -8,11 +8,11 @@ version = "0.1.0"
 description = "Local quantitative trading research laboratory (research first; no live trading)."
 requires-python = ">=3.11"
 dependencies = [
-  "numpy>=2.0",
-  "pandas>=2.2",
+  "numpy>=2.0,<2.5.4",
+  "pandas>=2.2,<3.1",
   "scipy>=1.13",
   "statsmodels>=0.14",
-  "scikit-learn>=1.5",
+  "scikit-learn>=1.5,<1.10",
   "duckdb>=1.1",
   "pyarrow>=16",
   "pydantic>=2.7",

@@ -61,3 +61,19 @@ def test_membership_never_changes_when_later_data_arrives():
     upto = S[S <= _first_after("2020-07-31") - pd.Timedelta(days=1)]
     for k in full:
         assert full[k].loc[upto].equals(part[k].loc[upto])
+
+
+def test_micro_membership_excludes_the_base_universe_and_applies_loose_filters():
+    from quantlab.data.us_universe import US_MICRO, monthly_micro_membership
+    px, dv, cap = _frames()
+    base = monthly_size_membership(px, dv, cap, large_n=1, total_n=3, min_history=40, adv_window=20)[0]
+    micro, snap = monthly_micro_membership(px, dv, cap, micro_n=5, base_total_n=3, min_adv=5e4,
+                                           min_history=40, adv_window=20)
+    k = MembershipUniverse(US_MICRO, micro[micro.index_id == US_MICRO]).mask(S, pd.Index(COLS))
+    kb = _masks(base, S)
+    assert not (k & (kb[US_LARGE] | kb[US_SMALL])).any().any()  # never in both
+    d = _first_after("2020-02-28")
+    assert k.at[d, "THIN"]            # too thin for the base universe, liquid enough for micro
+    assert not k["CHEAP"].any()       # the price floor still applies
+    assert not k.at[d, "BIG"] and not k.at[d, "MID"]
+    assert set(micro["index_id"]) == {US_MICRO}

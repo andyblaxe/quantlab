@@ -229,6 +229,37 @@ def data_fetch_sp500_pit(start: str = typer.Option("2002-01-01", help="bars from
         typer.echo(f"{name}: {st.save(name, ds, name=SP500_PIT)} ({len(ds.frame):,} rows)")
 
 
+@data_app.command("fetch-us-micro")
+def data_fetch_us_micro(since: str = typer.Option("2001-09-01")) -> None:
+    """Microcaps from Sharadar bulk files (US_MICRO_PIT): each month, the 3,000 largest stocks below the
+    us_pit large/small universe with price >= $3, ADV >= $200k and cap >= $20M; their bars and actions,
+    plus SPY and IWM. Stored under 'us_micro_pit'."""
+    import pandas as pd
+
+    from quantlab.data.providers.sharadar import SharadarProvider, parse_corporate_actions
+    from quantlab.data.store import DataStore
+    from quantlab.provenance import Dataset
+    from quantlab.research.session import US_MICRO
+    sh = SharadarProvider()
+    st = DataStore(get_settings().store_dir)
+    mem, caps = sh.get_us_micro_universe(since)
+    m = mem.frame
+    ids = sh.ids()
+    syms = sorted(set(m["symbol"])) + [ids["SPY"], ids["IWM"]]
+    typer.echo(f"US_MICRO_PIT: {m['symbol'].nunique()} securities ever, {len(m)} intervals")
+    bars = sh.get_daily_bars_bulk(syms, since)
+    acts = parse_corporate_actions(sh._table("actions"), {t: i for t, i in ids.items() if i in set(syms)})
+    acts = acts[acts["ex_date"] >= pd.Timestamp(since)].reset_index(drop=True)
+    actions = Dataset("corporate_actions", acts, mem.provenance)
+    typer.echo(f"bars: {len(bars.frame):,} rows for {bars.frame['symbol'].nunique()} securities")
+    typer.echo(f"index_membership: {st.save('index_membership', mem, name=US_MICRO)}")
+    typer.echo(f"market_caps: {st.save('market_caps', caps, name=US_MICRO)}")
+    typer.echo(f"corporate_actions: {st.save('corporate_actions', actions, name=US_MICRO)}")
+    typer.echo(f"bars_daily: {st.save('bars_daily', bars, name=US_MICRO, actions=acts)}")
+    for name, ds in sh.get_security_master().items():
+        typer.echo(f"{name}: {st.save(name, ds, name=US_MICRO)} ({len(ds.frame):,} rows)")
+
+
 @data_app.command("fetch-us-pit")
 def data_fetch_us_pit(since: str = typer.Option("2001-09-01", help="bars and ranks from (warm-up before 2003)")) -> None:
     """Survivorship-free US stock universe by size from Sharadar bulk files: every domestic common stock
@@ -264,9 +295,10 @@ def data_fetch_us_pit(since: str = typer.Option("2001-09-01", help="bars and ran
 
 
 @data_app.command("fetch-earnings-pit")
-def data_fetch_earnings_pit(start: str = "2004-08-23", end: str = typer.Option(None)) -> None:
-    """Earnings announcement timestamps (EDGAR 8-K Item 2.02) for every sp500_pit security, by the CIK in
-    the Sharadar security master (delisted companies included). Stored under 'sp500_pit'."""
+def data_fetch_earnings_pit(start: str = "2004-08-23", end: str = typer.Option(None),
+                            dataset: str = typer.Option("sp500_pit", help="sp500_pit | us_pit")) -> None:
+    """Earnings announcement timestamps (EDGAR 8-K Item 2.02) for every security of ``dataset``, by the CIK
+    in the Sharadar security master (delisted companies included). Stored under that dataset's name."""
     import collections
 
     import pandas as pd
@@ -276,8 +308,10 @@ def data_fetch_earnings_pit(start: str = "2004-08-23", end: str = typer.Option(N
     from quantlab.research.session import SP500_PIT
     end = end or str(pd.Timestamp.today().date())
     st = DataStore(get_settings().store_dir)
-    members = set(st.load("index_membership", name=SP500_PIT).frame["symbol"])
-    ids = st.load("security_identifiers", name=SP500_PIT).frame
+    if dataset not in (SP500_PIT, "us_pit", "us_micro_pit"):
+        raise typer.BadParameter("dataset must be sp500_pit, us_pit or us_micro_pit")
+    members = set(st.load("index_membership", name=dataset).frame["symbol"])
+    ids = st.load("security_identifiers", name=dataset).frame
     cik = ids[(ids["id_type"] == "cik") & ids["security_id"].isin(members)].drop_duplicates("security_id")
     cik_by_sid = {r.security_id: int(r.value) for r in cik.itertuples()}
     typer.echo(f"{len(cik_by_sid)}/{len(members)} members have a CIK; fetching EDGAR submissions (~0.15 s/request)")
@@ -292,7 +326,7 @@ def data_fetch_earnings_pit(start: str = "2004-08-23", end: str = typer.Option(N
     typer.echo(f"events: {len(ds.frame):,} for {with_events} securities; totals {dict(c)}; fetch errors: {len(errors)}")
     for k, v in list(errors.items())[:10]:
         typer.echo(f"  {k}: {v}")
-    typer.echo(f"earnings_events: {st.save('earnings_events', ds, name=SP500_PIT)}")
+    typer.echo(f"earnings_events: {st.save('earnings_events', ds, name=dataset)}")
 
 
 @data_app.command("list")
@@ -339,7 +373,7 @@ def _pipeline(demo: bool, universe: str | None = None, untouched: bool = False):
     universes load data through the validation end only, unless ``untouched`` (the one-time test)."""
     from quantlab.research.session import (
         DATA_LOADERS, DEMO_PLAN, US_UNIVERSES, demo_data, demo_market, ensure_split_plan, load_split_plan,
-        make_pipeline, real_data, us_pit_data,
+        make_pipeline, real_data, us_micro_data, us_pit_data,
     )
     ws = _ws(demo)
     if demo:
@@ -347,6 +381,7 @@ def _pipeline(demo: bool, universe: str | None = None, untouched: bool = False):
         return ws, make_pipeline(ws, demo_data(demo_market()), plan)
     plan = ensure_split_plan(ws, load_split_plan(), "initial project split plan")
     loader = (lambda: us_pit_data(end=None)) if untouched and universe in US_UNIVERSES else \
+        (lambda: us_micro_data(end=None)) if untouched and universe == "us_micro_pit" else \
         DATA_LOADERS.get(universe, lambda: real_data())
     if untouched and universe == "intraday_etfs":  # the one-time test reads minute bars past 2018
         from quantlab.research.intraday import intraday_etf_data
