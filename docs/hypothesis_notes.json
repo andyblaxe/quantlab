@@ -54,6 +54,12 @@
    "ids": "H-000047",
    "data": "Tiingo IEX minute bars for SPY, QQQ, IWM (free plan, cached), 2017-2018 only; 2019+ sealed",
    "summary": "The first test on minute data: does the first half hour predict the last half hour? Own split (train 2017, validation 2018), stated in advance to be underpowered and costly. Rejected: no edge even before costs in either year."
+  },
+  {
+   "name": "Program 10: everything on small caps, plus neglect and microcaps",
+   "ids": "H-000048..H-000076",
+   "data": "Sharadar small caps (ranks 1,001-3,000), new microcap universe (next 3,000, price >= $3, ADV >= $200k), 13F holder counts (SF3A, 2013 on), EDGAR earnings dates, House trades, Form 4 insider buys",
+   "summary": "At the owner's request, every stock-picking hypothesis first tried on large caps was re-run on small caps with the same rules, plus four ideas that research places in small and tiny stocks. All 29 rejected: 28 at screening, one (small-cap large House buys) passed screening and failed validation. Small-cap costs (about 0.6% a round trip) wiped out the short-holding ideas; the slower ideas showed no reliable edge."
   }
  ],
  "notes": {
@@ -158,6 +164,93 @@
   },
   "H-000047": {
    "why": "No edge even before costs. Trading the last half hour in the direction of the first half hour made -0.006% a trade before costs in 2017 and +0.002% in 2018, a coin flip (about 50% winners). Each daily round trip costs about 0.06%, so after costs it lost steadily, about 13% over 2018. The published effect (1993-2013) was strongest on volatile days, and 2017 was one of the calmest years on record; with only two development years there is no way to tell whether the effect faded or was just absent in these years."
+  },
+  "H-000048": {
+   "why": "Kotegawa dip-buying on small caps lost heavily: 25-60% a year in both train and validation. Holding 1-5 days pays the small-cap spread (about 0.6% a round trip) on tens of thousands of trades; whatever bounce exists is far smaller than that."
+  },
+  "H-000049": {
+   "why": "Kotegawa dip-buying on small caps lost heavily: 25-60% a year in both train and validation. Holding 1-5 days pays the small-cap spread (about 0.6% a round trip) on tens of thousands of trades; whatever bounce exists is far smaller than that."
+  },
+  "H-000050": {
+   "why": "Kotegawa dip-buying on small caps lost heavily: 25-60% a year in both train and validation. Holding 1-5 days pays the small-cap spread (about 0.6% a round trip) on tens of thousands of trades; whatever bounce exists is far smaller than that."
+  },
+  "H-000051": {
+   "why": "Kotegawa dip-buying on small caps lost heavily: 25-60% a year in both train and validation. Holding 1-5 days pays the small-cap spread (about 0.6% a round trip) on tens of thousands of trades; whatever bounce exists is far smaller than that."
+  },
+  "H-000052": {
+   "why": "Kotegawa dip-buying on small caps lost heavily: 25-60% a year in both train and validation. Holding 1-5 days pays the small-cap spread (about 0.6% a round trip) on tens of thousands of trades; whatever bounce exists is far smaller than that."
+  },
+  "H-000053": {
+   "why": "Kotegawa dip-buying on small caps lost heavily: 25-60% a year in both train and validation. Holding 1-5 days pays the small-cap spread (about 0.6% a round trip) on tens of thousands of trades; whatever bounce exists is far smaller than that."
+  },
+  "H-000054": {
+   "why": "Kotegawa dip-buying on small caps lost heavily: 25-60% a year in both train and validation. Holding 1-5 days pays the small-cap spread (about 0.6% a round trip) on tens of thousands of trades; whatever bounce exists is far smaller than that."
+  },
+  "H-000055": {
+   "why": "Kotegawa dip-buying on small caps lost heavily: 25-60% a year in both train and validation. Holding 1-5 days pays the small-cap spread (about 0.6% a round trip) on tens of thousands of trades; whatever bounce exists is far smaller than that."
+  },
+  "H-000056": {
+   "why": "Kotegawa dip-buying on small caps lost heavily: 25-60% a year in both train and validation. Holding 1-5 days pays the small-cap spread (about 0.6% a round trip) on tens of thousands of trades; whatever bounce exists is far smaller than that."
+  },
+  "H-000057": {
+   "why": "Earnings-reaction drift on small caps: no reliable edge in train (best HAC p 0.06, and no better than random entries on the same days). Validation 2015-18 was positive (+2% to +10% a year for some variants), but a hypothesis that fails train is not promoted on validation alone."
+  },
+  "H-000058": {
+   "why": "Earnings-reaction drift on small caps: no reliable edge in train (best HAC p 0.06, and no better than random entries on the same days). Validation 2015-18 was positive (+2% to +10% a year for some variants), but a hypothesis that fails train is not promoted on validation alone."
+  },
+  "H-000059": {
+   "why": "Earnings-reaction drift on small caps: no reliable edge in train (best HAC p 0.06, and no better than random entries on the same days). Validation 2015-18 was positive (+2% to +10% a year for some variants), but a hypothesis that fails train is not promoted on validation alone."
+  },
+  "H-000060": {
+   "why": "Earnings-reaction drift on small caps: no reliable edge in train (best HAC p 0.06, and no better than random entries on the same days). Validation 2015-18 was positive (+2% to +10% a year for some variants), but a hypothesis that fails train is not promoted on validation alone."
+  },
+  "H-000061": {
+   "why": "Earnings-reaction drift on small caps: no reliable edge in train (best HAC p 0.06, and no better than random entries on the same days). Validation 2015-18 was positive (+2% to +10% a year for some variants), but a hypothesis that fails train is not promoted on validation alone."
+  },
+  "H-000062": {
+   "why": "Earnings-reaction drift on small caps: no reliable edge in train (best HAC p 0.06, and no better than random entries on the same days). Validation 2015-18 was positive (+2% to +10% a year for some variants), but a hypothesis that fails train is not promoted on validation alone."
+  },
+  "H-000063": {
+   "why": "Small caps bought by House members: about break-even in train, -15% a year in validation. Only 3-11 small caps were held at a time."
+  },
+  "H-000064": {
+   "why": "Small caps with large House purchases: the only one to pass screening (train 2014-16 about +25% a year, HAC p 0.04, beat random entries p 0.008, 229 trades). It then lost about 21% a year in validation 2017-18 and failed nearly every validation check. A few hundred trades in a thin set is easy to get lucky on."
+  },
+  "H-000065": {
+   "why": "Clustered House buys of small caps: +12% a year in train but not significant (p 0.18), -24% a year in validation."
+  },
+  "H-000066": {
+   "why": "Small-cap gross profitability: +2.8% a year in train, p 0.056 (just misses), no better than random small caps (p 0.50); validation +1.6%."
+  },
+  "H-000067": {
+   "why": "Small-cap earnings yield: +3.6% a year in train, p 0.09; validation about -2%."
+  },
+  "H-000068": {
+   "why": "Small-cap quality + value: +3.7% a year in train, HAC p 0.035 but not clearly better than random small caps (p 0.09); validation about -1%."
+  },
+  "H-000069": {
+   "why": "Small-cap value + momentum: about +0.5% a year in train, no edge; validation -2%."
+  },
+  "H-000070": {
+   "why": "Small-cap buybacks (low issuance): +1.4% a year in train, p 0.22; validation +1.7%. Too weak to tell from zero."
+  },
+  "H-000071": {
+   "why": "Small-cap low asset growth: +1.5% a year in train, p 0.27; validation +0.2%."
+  },
+  "H-000072": {
+   "why": "Small-cap Buffett composite: +4.5% a year in train (Sharpe 0.8) but p 0.058 and random-entry p 0.062, just short of the bar; validation +1.2% a year. Same story as the large-cap version: positive, not distinguishable from luck."
+  },
+  "H-000073": {
+   "why": "Neglected small caps (fewest 13F holders): -2.6% a year in train 2013-16; validation +1.4%. No neglect premium in this period."
+  },
+  "H-000074": {
+   "why": "Momentum among neglected small caps: -8.7% a year in train, +6% in validation. Too few positions (about 300-600 trades) and opposite signs across periods: noise."
+  },
+  "H-000075": {
+   "why": "Microcap earnings drift: the most interesting near miss. Train +6.2% a year after ~1.5% round-trip costs, clearly better than random microcap entries (p 0.001), but the HAC p was 0.085, above the 0.05 bar, so it was rejected at screening. Validation 2015-18 was +14% a year. Under the rules it cannot be promoted or re-tested on the same development data; a fresh test would need new data (for example a different market or a later period) registered in advance."
+  },
+  "H-000076": {
+   "why": "Microcap insider buying: lost about 6.5% a year in train and 5.6% in validation. Costs and the IWM hedge eat any insider signal."
   }
  },
  "lineage": [
@@ -267,6 +360,19 @@
     "Only 2017-2018 can be studied (2019+ stays sealed), so the test was stated in advance to be weak: one train year, and daily costs larger than the paper's average gain. You chose to run it anyway."
    ],
    "outcome": "Rejected. No edge before costs in 2017 or 2018; costs made it a steady loser."
+  },
+  {
+   "from": "H-000011..046",
+   "to": "H-000048..076",
+   "from_label": "large-cap hypotheses",
+   "to_label": "small-cap and microcap versions",
+   "from_state": "rejected",
+   "title": "Why re-run everything on small caps",
+   "why": [
+    "The owner asked why the work focused on large caps; most published anomalies are strongest in small, less-followed stocks.",
+    "Each port keeps its original rules and is tagged as a replication; all 29 count as trials, so a single pass would be weak evidence.",
+    "Four new ideas were added before any result: 13F neglect, neglected-stock momentum, microcap earnings drift and microcap insider buying."
+   ]
   }
  ]
 }
